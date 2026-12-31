@@ -9,6 +9,7 @@ import type {
   ReconDnsInfo,
   ReconFeedLink,
   ReconHttpAndTech,
+  ReconProgress,
   ReconPublicFile,
   ReconSchemaEntity,
   ReconSecurityHeader,
@@ -16,6 +17,15 @@ import type {
   ReconTechItem,
   ReconTlsInfo,
 } from '../types.ts';
+import {
+  deriveApexDomain,
+  inspectCtSubdomains,
+  inspectEcosystem,
+  inspectNetworkInfo,
+  inspectPublicRegistries,
+  inspectRdapDomain,
+  inspectWaybackMachine,
+} from './reconExtra.ts';
 import {
   isPublicIp,
   isSameSiteHostname,
@@ -1430,61 +1440,172 @@ async function inspectTlsCertificate(
 
 export async function runDomainRecon(
   rawUrl: string,
-  options?: { userAgent?: string; signal?: AbortSignal }
+  options?: {
+    userAgent?: string;
+    signal?: AbortSignal;
+    onProgress?: (progress: ReconProgress) => void;
+  }
 ): Promise<DomainReconResult> {
   const startedAt = Date.now();
+  const totalSteps = 10;
+  let completedSteps = 0;
+  const completedLabels: string[] = [];
+
+  const emitProgress = (currentStepLabel: string) => {
+    options?.onProgress?.({
+      completedSteps,
+      totalSteps,
+      percent: Math.min(99, Math.round((completedSteps / totalSteps) * 100)),
+      currentStepLabel,
+      completedLabels: [...completedLabels],
+      elapsedMs: Date.now() - startedAt,
+    });
+  };
+
+  const trackStep = async <T>(
+    doneLabel: string,
+    nextHint: string,
+    task: () => Promise<T>
+  ): Promise<T> => {
+    const res = await task();
+    completedSteps += 1;
+    completedLabels.push(doneLabel);
+    emitProgress(nextHint);
+    return res;
+  };
+
+  emitProgress('Pobieranie strony głównej, nagłówków HTTP i ciasteczek...');
+
   const userAgent = sanitizeUserAgent(options?.userAgent);
   const capture = await fetchMainPageWithHeaders(rawUrl, userAgent, options?.signal);
 
   const finalUrlObj = new URL(capture.finalUrl);
   const origin = finalUrlObj.origin;
   const hostname = finalUrlObj.hostname.toLowerCase();
-  const tlsPort = finalUrlObj.protocol === 'https:' && finalUrlObj.port ? Number(finalUrlObj.port) : 443;
+  const apexDomain = deriveApexDomain(hostname);
+  const tlsPort =
+    finalUrlObj.protocol === 'https:' && finalUrlObj.port ? Number(finalUrlObj.port) : 443;
 
   const publicIps = await resolvePublicAddresses(hostname);
-  const primaryIp = publicIps[0];
+  const primaryIp = publicIps.find((ip) => net.isIPv4(ip)) || publicIps[0];
+  const httpAndTech = buildHttpAndTech(capture);
+
+  completedSteps += 1;
+  completedLabels.push('Strona główna, nagłówki HTTP i technologie');
+  emitProgress('Sprawdzanie plików publicznych, DNS, SSL/TLS, RDAP, ASN i archiwum...');
 
   // Fetch up to 2 legal/contact pages in parallel to catch NIP/KRS/REGON if absent from homepage
   const extraLinkUrls = findLegalOrContactLinks(capture.html, capture.finalUrl);
 
-  const [extraPages, publicFiles, dnsInfo, tlsInfo] = await Promise.all([
-    Promise.all(
-      extraLinkUrls.map(async (u) => {
-        try {
-          const res = await safeFetchHtml(u, {
-            signal: options?.signal,
-            userAgent,
-            expectMode: 'html',
-            followRedirects: true,
-            maxRedirects: 3,
-            connectTimeoutMs: 4500,
-            readTimeoutMs: 5500,
-            retryBackoffEnabled: false,
-            compressionEnabled: true,
-          });
-          return { url: res.finalUrl, html: res.html };
-        } catch {
-          return null;
-        }
-      })
-    ),
-    probeAllPublicFiles(origin, capture.html, capture.finalUrl, userAgent, options?.signal),
-    inspectDnsRecords(hostname),
-    inspectTlsCertificate(hostname, tlsPort, primaryIp),
-  ]);
-
-  const validExtraPages = extraPages.filter(
-    (p): p is { url: string; html: string } => p !== null
+  const businessPromise = trackStep(
+    'Dane kontaktowe, identyfikatory firmowe i metadane',
+    'Weryfikacja pozostałych źródeł (RDAP, crt.sh, rejestry)...',
+    async () => {
+      const extraPages = await Promise.all(
+        extraLinkUrls.map(async (u) => {
+          try {
+            const res = await safeFetchHtml(u, {
+              signal: options?.signal,
+              userAgent,
+              expectMode: 'html',
+              followRedirects: true,
+              maxRedirects: 3,
+              connectTimeoutMs: 4500,
+              readTimeoutMs: 5500,
+              retryBackoffEnabled: false,
+              compressionEnabled: true,
+            });
+            return { url: res.finalUrl, html: res.html };
+          } catch {
+            return null;
+          }
+        })
+      );
+      const validExtraPages = extraPages.filter(
+        (p): p is { url: string; html: string } => p !== null
+      );
+      return extractBusinessInfoFromHtml(capture.html, capture.finalUrl, validExtraPages);
+    }
   );
 
-  const business = extractBusinessInfoFromHtml(capture.html, capture.finalUrl, validExtraPages);
-  const httpAndTech = buildHttpAndTech(capture);
+  const publicFilesPromise = trackStep(
+    'Pliki publiczne (robots.txt, sitemap.xml, security.txt, manifest)',
+    'Sprawdzanie DNS, certyfikatu TLS i baz zewnętrznych...',
+    () => probeAllPublicFiles(origin, capture.html, capture.finalUrl, userAgent, options?.signal)
+  );
+
+  const dnsPromise = trackStep(
+    'Rekordy DNS (A, AAAA, MX, NS, TXT, SPF, DMARC, CAA)',
+    'Inspekcja TLS, RDAP, sieci IP/ASN i subdomen...',
+    () => inspectDnsRecords(hostname)
+  );
+
+  const tlsPromise = trackStep(
+    'Certyfikat SSL/TLS i lista domen SAN',
+    'Sprawdzanie RDAP, właściciela IP/ASN i Certificate Transparency...',
+    () => inspectTlsCertificate(hostname, tlsPort, primaryIp)
+  );
+
+  const rdapPromise = trackStep(
+    'RDAP / WHOIS domeny',
+    'Sprawdzanie sieci IP/ASN, subdomen i archiwum...',
+    () => inspectRdapDomain(apexDomain, options?.signal)
+  );
+
+  const networkPromise = trackStep(
+    'Właściciel IP, ASN i Reverse DNS (PTR)',
+    'Sprawdzanie subdomen (crt.sh) i Wayback Machine...',
+    () => inspectNetworkInfo(primaryIp, options?.signal)
+  );
+
+  const ctPromise = trackStep(
+    'Certificate Transparency (subdomeny z crt.sh)',
+    'Kończenie analizy archiwum i rejestrów...',
+    () => inspectCtSubdomains(apexDomain, options?.signal)
+  );
+
+  const waybackPromise = trackStep(
+    'Historia witryny (Wayback Machine)',
+    'Sprawdzanie aplikacji mobilnych, zasobów i rejestrów firmowych...',
+    () => inspectWaybackMachine(apexDomain, options?.signal)
+  );
+
+  const [business, publicFiles, dnsInfo, tlsInfo, rdapDomain, network, ctSubdomains, wayback] =
+    await Promise.all([
+      businessPromise,
+      publicFilesPromise,
+      dnsPromise,
+      tlsPromise,
+      rdapPromise,
+      networkPromise,
+      ctPromise,
+      waybackPromise,
+    ]);
+
+  // Final stage: ecosystem (needs mailDomain from DNS) + public business registries (needs identifiers from business)
+  emitProgress('Sprawdzanie rejestrów firmowych (Biała Lista VAT, KRS, VIES), aplikacji i BIMI...');
+  const [ecosystem, registries] = await Promise.all([
+    inspectEcosystem(origin, capture.finalUrl, capture.html, dnsInfo.mailDomain, userAgent, options?.signal),
+    inspectPublicRegistries(business.identifiers, options?.signal),
+  ]);
+
+  completedSteps = totalSteps;
+  completedLabels.push('Rejestry firmowe (VAT/KRS/VIES), aplikacje mobilne, domeny zewnętrzne i BIMI');
+  options?.onProgress?.({
+    completedSteps: totalSteps,
+    totalSteps,
+    percent: 100,
+    currentStepLabel: 'Zakończono zbieranie danych',
+    completedLabels: [...completedLabels],
+    elapsedMs: Date.now() - startedAt,
+  });
 
   return {
     targetUrl: rawUrl.trim(),
     finalUrl: capture.finalUrl,
     origin,
     hostname,
+    apexDomain,
     scannedAt: new Date().toISOString(),
     durationMs: Date.now() - startedAt,
     business,
@@ -1492,5 +1613,11 @@ export async function runDomainRecon(
     httpAndTech,
     dns: dnsInfo,
     tls: tlsInfo,
+    rdapDomain,
+    network,
+    ctSubdomains,
+    registries,
+    wayback,
+    ecosystem,
   };
 }

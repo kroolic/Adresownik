@@ -11,9 +11,21 @@ export interface VersionEntry {
   notes: string[];
 }
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 
 export const APP_VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.2.0',
+    date: '2026-12-31',
+    title: 'Rozbudowany rekonesans OSINT z paskiem postępu na żywo',
+    notes: [
+      'Dodano strumieniowy pasek postępu rekonesansu (10 etapów na żywo z listą ukończonych kroków i przyciskiem zatrzymania).',
+      'RDAP / WHOIS domeny (rejestrator, abonent, daty rejestracji i wygaśnięcia, DNSSEC, statusy) oraz analiza sieci IP / ASN / Reverse DNS (PTR).',
+      'Pasywne odkrywanie subdomen z Certificate Transparency (crt.sh) z filtrowaniem i kopiowaniem listy.',
+      'Automatyczna weryfikacja wykrytych NIP / KRS / VAT-EU w rejestrach publicznych: Biała Lista VAT MF, otwarte API KRS (zarząd, PKD, kapitał) oraz EU VIES.',
+      'Historia witryny z Wayback Machine (Internet Archive), wykrywanie powiązanych aplikacji mobilnych iOS/Android (.well-known), lista zewnętrznych domen trzecich i rekord DNS BIMI.',
+    ],
+  },
   {
     version: '1.1.0',
     date: '2026-12-31',

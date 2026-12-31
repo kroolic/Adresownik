@@ -32,6 +32,8 @@ import {
   type ExtractionProgress,
   type ExtractionResult,
   type ExtractionStreamEvent,
+  type ReconProgress,
+  type ReconStreamEvent,
   type SavedScanRecord,
   type SiteFileInspectionResult,
   type SiteFileKind,
@@ -111,6 +113,7 @@ export default function App() {
   const [reconUrlInput, setReconUrlInput] = useState('');
   const [reconResult, setReconResult] = useState<DomainReconResult | null>(null);
   const [reconLoading, setReconLoading] = useState(false);
+  const [reconProgress, setReconProgress] = useState<ReconProgress | null>(null);
   const [reconError, setReconError] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -504,9 +507,19 @@ export default function App() {
 
     setReconLoading(true);
     setReconError(null);
+    setReconProgress({
+      completedSteps: 0,
+      totalSteps: 10,
+      percent: 5,
+      currentStepLabel: 'Łączenie z domeną i uruchamianie pasywnego rekonesansu...',
+      completedLabels: [],
+      elapsedMs: 0,
+    });
+
+    let receivedDone = false;
 
     try {
-      const response = await fetch('/api/recon', {
+      const response = await fetch('/api/recon-stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -516,16 +529,63 @@ export default function App() {
         }),
       });
 
-      const payload = (await response.json().catch(() => ({}))) as DomainReconResult & {
-        error?: string;
-      };
-
       if (!response.ok) {
-        setReconError(payload.error || 'Nie udało się przeprowadzić rekonesansu domeny.');
+        const errPayload = (await response.json().catch(() => ({}))) as { error?: string };
+        setReconError(errPayload.error || 'Nie udało się przeprowadzić rekonesansu domeny.');
         return;
       }
 
-      setReconResult(payload);
+      const reader = response.body?.getReader();
+      if (!reader) {
+        setReconError('Przeglądarka nie obsługuje strumieniowego odczytu wyników.');
+        return;
+      }
+
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          let event: ReconStreamEvent;
+          try {
+            event = JSON.parse(line) as ReconStreamEvent;
+          } catch {
+            continue;
+          }
+
+          if (event.type === 'progress') {
+            setReconProgress(event.progress);
+          } else if (event.type === 'done') {
+            receivedDone = true;
+            setReconResult(event.result);
+          } else if (event.type === 'error') {
+            setReconError(event.error);
+          }
+        }
+      }
+
+      const trailing = buffer.trim();
+      if (trailing && !receivedDone) {
+        try {
+          const event = JSON.parse(trailing) as ReconStreamEvent;
+          if (event.type === 'done') {
+            setReconResult(event.result);
+          } else if (event.type === 'error') {
+            setReconError(event.error);
+          }
+        } catch {
+          // ignore trailing fragment
+        }
+      }
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') return;
       setReconError('Brak połączenia z serwerem podczas analizy domeny.');
@@ -534,7 +594,12 @@ export default function App() {
         reconAbortRef.current = null;
       }
       setReconLoading(false);
+      setReconProgress(null);
     }
+  };
+
+  const handleStopRecon = () => {
+    reconAbortRef.current?.abort();
   };
 
   const handleSendToEmailScanner = (targetUrl: string) => {
@@ -732,8 +797,10 @@ export default function App() {
               onUrlInputChange={setReconUrlInput}
               result={reconResult}
               loading={reconLoading}
+              progress={reconProgress}
               error={reconError}
               onRunRecon={(url) => void handleRunRecon(url)}
+              onStopRecon={handleStopRecon}
               onSendToEmailScanner={handleSendToEmailScanner}
             />
           ) : (

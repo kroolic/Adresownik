@@ -280,11 +280,137 @@ export interface ReconTlsInfo {
   error?: string;
 }
 
+export interface ReconRdapDomainInfo {
+  available: boolean;
+  domainName: string;
+  registrar: string;
+  organization: string;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string;
+  statuses: string[];
+  nameservers: string[];
+  dnssecSigned: boolean | null;
+  sourceUrl: string;
+  note?: string;
+}
+
+export interface ReconNetworkInfo {
+  primaryIp: string;
+  ptrRecords: string[];
+  asn: string;
+  asnOrg: string;
+  bgpPrefix: string;
+  country: string;
+  registry: string;
+  netName: string;
+  cidr: string;
+  note?: string;
+}
+
+export interface ReconCtSubdomainsInfo {
+  available: boolean;
+  queriedDomain: string;
+  totalCertificates: number;
+  totalUniqueSubdomains: number;
+  subdomains: string[];
+  earliestCertDate: string;
+  latestCertDate: string;
+  sourceUrl: string;
+  note?: string;
+}
+
+export interface ReconVatRegistryEntry {
+  nip: string;
+  name: string;
+  statusVat: string;
+  regon: string;
+  krs: string;
+  address: string;
+  registrationDate: string;
+  accountNumbersCount: number;
+  hasVirtualAccounts: boolean;
+}
+
+export interface ReconKrsRegistryEntry {
+  krs: string;
+  name: string;
+  legalForm: string;
+  nip: string;
+  regon: string;
+  address: string;
+  registrationDate: string;
+  shareCapital: string;
+  representatives: Array<{ name: string; role: string }>;
+  mainPkd: string;
+}
+
+export interface ReconViesRegistryEntry {
+  vatCode: string;
+  valid: boolean;
+  name: string;
+  address: string;
+  requestDate: string;
+}
+
+export interface ReconPublicRegistriesInfo {
+  checked: boolean;
+  vatList: ReconVatRegistryEntry[];
+  krsList: ReconKrsRegistryEntry[];
+  viesList: ReconViesRegistryEntry[];
+  notes: string[];
+}
+
+export interface ReconWaybackInfo {
+  available: boolean;
+  firstSnapshotDate: string;
+  firstSnapshotUrl: string;
+  latestSnapshotDate: string;
+  latestSnapshotUrl: string;
+  calendarUrl: string;
+  note?: string;
+}
+
+export interface ReconThirdPartyDomain {
+  hostname: string;
+  category: string;
+  count: number;
+}
+
+export interface ReconEcosystemInfo {
+  iosAppIds: string[];
+  iosSourceUrl: string;
+  androidPackages: string[];
+  androidSourceUrl: string;
+  thirdPartyDomains: ReconThirdPartyDomain[];
+  bimi: {
+    found: boolean;
+    record: string;
+    logoUrl: string;
+    authorityUrl: string;
+  };
+}
+
+export interface ReconProgress {
+  completedSteps: number;
+  totalSteps: number;
+  percent: number;
+  currentStepLabel: string;
+  completedLabels: string[];
+  elapsedMs: number;
+}
+
+export type ReconStreamEvent =
+  | { type: 'progress'; progress: ReconProgress }
+  | { type: 'done'; result: DomainReconResult }
+  | { type: 'error'; error: string };
+
 export interface DomainReconResult {
   targetUrl: string;
   finalUrl: string;
   origin: string;
   hostname: string;
+  apexDomain: string;
   scannedAt: string;
   durationMs: number;
   business: ReconBusinessInfo;
@@ -292,4 +418,10 @@ export interface DomainReconResult {
   httpAndTech: ReconHttpAndTech;
   dns: ReconDnsInfo;
   tls: ReconTlsInfo;
+  rdapDomain: ReconRdapDomainInfo;
+  network: ReconNetworkInfo;
+  ctSubdomains: ReconCtSubdomainsInfo;
+  registries: ReconPublicRegistriesInfo;
+  wayback: ReconWaybackInfo;
+  ecosystem: ReconEcosystemInfo;
 }

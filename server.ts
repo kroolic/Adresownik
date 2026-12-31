@@ -10,7 +10,12 @@ import {
 import { runDomainRecon } from './src/server/recon.ts';
 import { SafeFetchError } from './src/server/safeFetch.ts';
 import { inspectSiteWellKnownFile } from './src/server/siteFiles.ts';
-import type { CrawlerConfig, ExtractionStreamEvent, SiteFileKind } from './src/types.ts';
+import type {
+  CrawlerConfig,
+  ExtractionStreamEvent,
+  ReconStreamEvent,
+  SiteFileKind,
+} from './src/types.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -303,6 +308,69 @@ async function startServer() {
       res.status(500).json({
         error: 'Wystąpił błąd podczas pasywnego rekonesansu domeny. Spróbuj ponownie.',
       });
+    }
+  });
+
+  app.post('/api/recon-stream', async (req, res) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (isRateLimited(clientIp)) {
+      res.status(429).json({
+        error: 'Zbyt wiele zapytań w krótkim czasie. Odczekaj chwilę i spróbuj ponownie.',
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const rawUrl = typeof body?.url === 'string' ? body.url : '';
+    const userAgent = typeof body?.userAgent === 'string' ? body.userAgent : undefined;
+
+    if (!rawUrl.trim()) {
+      res.status(400).json({ error: 'Wpisz adres WWW strony do rekonesansu.' });
+      return;
+    }
+
+    res.status(200);
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+
+    const controller = new AbortController();
+    let clientDisconnected = false;
+
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientDisconnected = true;
+        controller.abort();
+      }
+    });
+
+    const writeEvent = (event: ReconStreamEvent) => {
+      if (clientDisconnected || res.writableEnded) return;
+      res.write(`${JSON.stringify(event)}\n`);
+    };
+
+    try {
+      const result = await runDomainRecon(rawUrl, {
+        userAgent,
+        signal: controller.signal,
+        onProgress: (progress) => {
+          writeEvent({ type: 'progress', progress });
+        },
+      });
+      writeEvent({ type: 'done', result });
+    } catch (err) {
+      if (!clientDisconnected) {
+        const message =
+          err instanceof SafeFetchError
+            ? err.message
+            : 'Wystąpił błąd podczas pasywnego rekonesansu domeny. Spróbuj ponownie.';
+        writeEvent({ type: 'error', error: message });
+      }
+    } finally {
+      if (!res.writableEnded) {
+        res.end();
+      }
     }
   });
 

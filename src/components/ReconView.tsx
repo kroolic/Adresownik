@@ -15,26 +15,30 @@ import {
   Network,
   Server,
   ShieldCheck,
+  Square,
   X,
 } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';
-import type { DomainReconResult, ReconPublicFile } from '../types.ts';
+import type { DomainReconResult, ReconProgress, ReconPublicFile } from '../types.ts';
 import {
   buildExportFilename,
   formatDuration,
   isSafeHttpUrl,
   triggerFileDownload,
 } from '../utils/export.ts';
+import { ReconExtendedSections } from './ReconExtendedSections.tsx';
 
-type ReconSectionTab = 'all' | 'business' | 'files' | 'http' | 'dns_tls';
+type ReconSectionTab = 'all' | 'business' | 'files' | 'http' | 'dns_tls' | 'subdomains';
 
 interface ReconViewProps {
   urlInput: string;
   onUrlInputChange: (next: string) => void;
   result: DomainReconResult | null;
   loading: boolean;
+  progress: ReconProgress | null;
   error: string | null;
   onRunRecon: (url: string) => void;
+  onStopRecon: () => void;
   onSendToEmailScanner: (url: string) => void;
 }
 
@@ -64,8 +68,10 @@ export function ReconView({
   onUrlInputChange,
   result,
   loading,
+  progress,
   error,
   onRunRecon,
+  onStopRecon,
   onSendToEmailScanner,
 }: ReconViewProps) {
   const [sectionTab, setSectionTab] = useState<ReconSectionTab>('all');
@@ -134,10 +140,11 @@ export function ReconView({
             Pasywny rekonesans domeny
           </h1>
           <p className="text-sm sm:text-[15px] text-slate-600 leading-relaxed">
-            Zbiera wyłącznie publiczne informacje o witrynie: dane kontaktowe i identyfikatory firmowe
-            (NIP, REGON, KRS, VAT-EU), standardowe pliki domeny, nagłówki bezpieczeństwa HTTP, stos
-            technologiczny, ciasteczka, rekordy DNS (A, AAAA, MX, NS, TXT, SPF, DMARC) oraz
-            szczegóły certyfikatu SSL/TLS.
+            Zbiera publiczne informacje o witrynie i jej właścicielu: dane kontaktowe i
+            identyfikatory firmowe (NIP, REGON, KRS, VAT-EU + Biała Lista VAT, KRS, VIES), pliki
+            publiczne, nagłówki bezpieczeństwa HTTP, stos technologiczny, ciasteczka, DNS, SSL/TLS,
+            RDAP/WHOIS, właściciela IP/ASN, subdomeny z Certificate Transparency oraz Wayback
+            Machine.
           </p>
         </div>
 
@@ -159,25 +166,29 @@ export function ReconView({
               disabled={loading}
               className="flex-1 min-w-0 px-4 py-3 text-sm sm:text-base font-mono bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-700/15 disabled:bg-slate-100 transition-colors"
             />
-            <button
-              type="submit"
-              disabled={loading}
-              className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Analizowanie...</span>
-                </>
-              ) : (
+            {loading ? (
+              <button
+                type="button"
+                onClick={onStopRecon}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+                <span>Zatrzymaj</span>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
+              >
                 <span>Uruchom rekonesans</span>
-              )}
-            </button>
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
             <span>
-              Analiza pasywna: zapytania HTTP/TLS/DNS bez skanowania portów ani ingerencji w serwer.
+              Analiza pasywna (10 etapów): HTTP, TLS, DNS, RDAP/ASN, crt.sh, Wayback Machine oraz
+              publiczne rejestry.
             </span>
             <button
               type="button"
@@ -193,6 +204,61 @@ export function ReconView({
             </button>
           </div>
         </form>
+
+        {/* Live Progress Bar Panel */}
+        {loading && progress && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-5 border border-slate-200 rounded-xl bg-white space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Loader2 className="w-4 h-4 animate-spin text-blue-700 shrink-0" />
+                <span className="text-sm font-medium text-slate-900">
+                  {progress.currentStepLabel}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="font-mono text-xs tabular-nums text-slate-700">
+                  {progress.completedSteps} / {progress.totalSteps} etapów ·{' '}
+                  <strong className="font-semibold text-slate-900">{progress.percent}%</strong>
+                </span>
+                <span className="font-mono text-xs tabular-nums text-slate-400">
+                  {formatDuration(progress.elapsedMs)}
+                </span>
+              </div>
+            </div>
+
+            <div
+              role="progressbar"
+              aria-valuenow={progress.percent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Postęp rekonesansu domeny"
+              className="h-2 w-full bg-slate-100 rounded-full overflow-hidden"
+            >
+              <div
+                className="h-full w-full bg-blue-700 origin-left transition-transform duration-200 ease-out"
+                style={{
+                  transform: `scaleX(${Math.max(0.05, Math.min(1, progress.percent / 100))})`,
+                }}
+              />
+            </div>
+
+            {progress.completedLabels.length > 0 && (
+              <ul className="pt-1 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-600">
+                {progress.completedLabels.map((lbl, idx) => (
+                  <li key={idx} className="flex items-center gap-1.5 min-w-0">
+                    <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <span className="truncate">{lbl}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         {error && (
           <div
@@ -225,7 +291,7 @@ export function ReconView({
       {result && summaryStats && (
         <section className="space-y-7">
           {/* Flat Summary Metric Strip */}
-          <div className="border-y border-slate-200 py-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-6">
+          <div className="border-y border-slate-200 py-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-6">
             <div>
               <div className="text-xs text-slate-500">Status HTTP</div>
               <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900">
@@ -251,9 +317,15 @@ export function ReconView({
               </div>
             </div>
             <div>
-              <div className="text-xs text-slate-500">Wykryte technologie</div>
+              <div className="text-xs text-slate-500">Technologie</div>
               <div className="mt-1 font-display text-2xl font-bold tabular-nums text-slate-900">
                 {summaryStats.techCount}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Subdomeny (crt.sh)</div>
+              <div className="mt-1 font-display text-2xl font-bold tabular-nums text-slate-900">
+                {result.ctSubdomains.available ? result.ctSubdomains.totalUniqueSubdomains : '—'}
               </div>
             </div>
             <div>
@@ -279,11 +351,15 @@ export function ReconView({
             >
               {(
                 [
-                  { id: 'all', label: 'Wszystkie sekcje' },
-                  { id: 'business', label: '1. Dane firmowe' },
-                  { id: 'files', label: '2. Pliki publiczne' },
+                  { id: 'all', label: 'Wszystkie' },
+                  { id: 'business', label: '1. Firma i rejestry' },
+                  { id: 'files', label: '2. Pliki i archiwum' },
                   { id: 'http', label: '3. HTTP i technologie' },
-                  { id: 'dns_tls', label: '4. DNS i SSL/TLS' },
+                  { id: 'dns_tls', label: '4. DNS, RDAP i TLS' },
+                  {
+                    id: 'subdomains',
+                    label: `5. Subdomeny (${result.ctSubdomains.totalUniqueSubdomains})`,
+                  },
                 ] as const
               ).map((tab) => (
                 <button
@@ -1149,6 +1225,15 @@ export function ReconView({
               </div>
             </div>
           )}
+
+          {/* Extended OSINT, Registries, RDAP/ASN, Wayback, Ecosystem & Subdomains */}
+          <ReconExtendedSections
+            result={result}
+            showRegistries={showSection('business')}
+            showEcosystemAndWayback={showSection('files')}
+            showRdapAndNetwork={showSection('dns_tls')}
+            showSubdomains={showSection('subdomains')}
+          />
         </section>
       )}
 
