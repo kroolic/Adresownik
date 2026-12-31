@@ -20,7 +20,27 @@ export const RECON_OPTION_SPECS: ReconOptionSpec[] = [
   {
     key: 'registries',
     label: 'Publiczne rejestry firmowe',
-    description: 'Biała Lista VAT (MF), KRS Open API (zarząd, PKD) oraz walidacja VAT w EU VIES',
+    description: 'Biała Lista VAT (NIP/REGON), KRS Open API, automatyczny EU VIES (PL+NIP) oraz linki CEIDG/REGON',
+  },
+  {
+    key: 'emailIntel',
+    label: 'Analiza e-maili, Gravatar, PGP i DKIM/MTA-STS',
+    description: 'Wzorzec adresacji firmy, obce domeny e-mail, profile Gravatar, klucze OpenPGP, selektory DKIM, MTA-STS i TLS-RPT',
+  },
+  {
+    key: 'saasAndTracking',
+    label: 'Ekosystem SaaS (SPF/TXT), ID śledzące, SSO i Favicon',
+    description: 'Rozwinięcie SPF i tokenów TXT na narzędzia SaaS, ID GTM/GA4/Pixel/AdSense, OpenID SSO, llms.txt i hash favicon',
+  },
+  {
+    key: 'documentMeta',
+    label: 'Metadane publicznych dokumentów PDF',
+    description: 'Autor, program i daty utworzenia publicznych plików PDF linkowanych na stronie (regulaminy, cenniki)',
+  },
+  {
+    key: 'reputation',
+    label: 'Reputacja DNSBL i rejestr GLEIF (LEI)',
+    description: 'Sprawdzenie IP i domeny na publicznych listach blokad (Spamhaus/SORBS/SURBL) oraz kod prawny LEI w GLEIF',
   },
   {
     key: 'publicFiles',

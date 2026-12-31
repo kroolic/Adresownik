@@ -11,9 +11,21 @@ export interface VersionEntry {
   notes: string[];
 }
 
-export const APP_VERSION = '1.4.1';
+export const APP_VERSION = '1.5.0';
 
 export const APP_VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.5.0',
+    date: '2026-12-31',
+    title: 'Rozszerzony rekonesans OSINT bez kluczy (e-mail, SaaS, PDF, DNSBL, GLEIF)',
+    notes: [
+      'Dodano analizę wykrytych e-maili (wzorzec firmowy, powiązane domeny, profile Gravatar, klucze OpenPGP WKD / keys.openpgp.org) oraz rozszerzony audyt poczty: 16 selektorów DKIM, MTA-STS i TLS-RPT.',
+      'Dodano rozpoznawanie narzędzi SaaS z rekurencyjnego SPF i DNS TXT, wykrywanie ID analitycznych (GTM, GA4, Ads, Meta Pixel, Clarity, Hotjar), OpenID Connect SSO, llms.txt, gpc.json oraz odcisk Favicon (SHA-256 i Shodan MurmurHash3).',
+      'Dodano analizę metadanych publicznych dokumentów PDF (autor, program, daty), sprawdzanie list reputacyjnych DNSBL (IP i domena) oraz bezkluczowy rejestr GLEIF (LEI).',
+      'Rozszerzono bezkluczowe rejestry PL/UE o wyszukiwanie w Białej Liście VAT także po numerze REGON, listę reprezentantów z MF, automatyczne sprawdzenie PL-NIP w EU VIES oraz szybkie skróty do oficjalnych wyszukiwarek CEIDG, GUS REGON i KRS.',
+      'Wszystkie nowe moduły są sterowane przełącznikami TAK/NIE i w pełni uwzględniane w raporcie PDF.',
+    ],
+  },
   {
     version: '1.4.1',
     date: '2026-12-31',

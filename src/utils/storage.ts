@@ -463,6 +463,10 @@ export function mergeDomainReconResults(
     screenshot: prevMod.screenshot || incMod.screenshot,
     business: prevMod.business || incMod.business,
     registries: prevMod.registries || incMod.registries,
+    emailIntel: prevMod.emailIntel || incMod.emailIntel,
+    saasAndTracking: prevMod.saasAndTracking || incMod.saasAndTracking,
+    documentMeta: prevMod.documentMeta || incMod.documentMeta,
+    reputation: prevMod.reputation || incMod.reputation,
     publicFiles: prevMod.publicFiles || incMod.publicFiles,
     httpAndTech: prevMod.httpAndTech || incMod.httpAndTech,
     dns: prevMod.dns || incMod.dns,
@@ -533,6 +537,22 @@ export function mergeDomainReconResults(
     ctSubdomains: incMod.ctSubdomains ? incoming.ctSubdomains : previous.ctSubdomains,
     wayback: incMod.wayback ? incoming.wayback : previous.wayback,
     ecosystem: incMod.ecosystem ? incoming.ecosystem : previous.ecosystem,
+    emailIntel:
+      incMod.emailIntel && incoming.emailIntel
+        ? incoming.emailIntel
+        : previous.emailIntel || incoming.emailIntel,
+    saasAndTracking:
+      incMod.saasAndTracking && incoming.saasAndTracking
+        ? incoming.saasAndTracking
+        : previous.saasAndTracking || incoming.saasAndTracking,
+    documentMeta:
+      incMod.documentMeta && incoming.documentMeta
+        ? incoming.documentMeta
+        : previous.documentMeta || incoming.documentMeta,
+    reputation:
+      incMod.reputation && incoming.reputation
+        ? incoming.reputation
+        : previous.reputation || incoming.reputation,
     registries: {
       checked: previous.registries.checked || incoming.registries.checked,
       vatList: Array.from(vatMap.values()),

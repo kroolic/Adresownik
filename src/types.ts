@@ -330,6 +330,8 @@ export interface ReconVatRegistryEntry {
   registrationDate: string;
   accountNumbersCount: number;
   hasVirtualAccounts: boolean;
+  representatives?: string[];
+  querySource?: 'NIP' | 'REGON';
 }
 
 export interface ReconKrsRegistryEntry {
@@ -402,10 +404,154 @@ export interface ReconThumbnailInfo {
   note?: string;
 }
 
+export interface ReconDiscoveredEmail {
+  email: string;
+  domain: string;
+  sourceUrl: string;
+  isExternalDomain: boolean;
+  isFreeProvider: boolean;
+}
+
+export interface ReconGravatarEntry {
+  email: string;
+  sha256: string;
+  displayName: string;
+  profileUrl: string;
+  avatarUrl: string;
+  about?: string;
+}
+
+export interface ReconPgpKeyEntry {
+  email: string;
+  source: 'WKD' | 'keys.openpgp.org';
+  keyUrl: string;
+}
+
+export interface ReconDkimSelectorEntry {
+  selector: string;
+  providerHint: string;
+  recordPreview: string;
+}
+
+export interface ReconEmailIntelInfo {
+  emails: ReconDiscoveredEmail[];
+  namingPattern: string;
+  namingPatternSampleCount: number;
+  relatedDomains: Array<{ domain: string; count: number; isFreeProvider: boolean }>;
+  gravatars: ReconGravatarEntry[];
+  pgpKeys: ReconPgpKeyEntry[];
+  dkimSelectors: ReconDkimSelectorEntry[];
+  mtaSts: {
+    dnsFound: boolean;
+    id: string;
+    policyFound: boolean;
+    mode: string;
+    maxAge: string;
+    mxHosts: string[];
+  };
+  tlsRpt: {
+    found: boolean;
+    record: string;
+    rua: string;
+  };
+  note?: string;
+}
+
+export interface ReconSaasService {
+  name: string;
+  category: string;
+  source: 'SPF' | 'TXT' | 'SSO' | 'HTML';
+  evidence: string;
+}
+
+export interface ReconTrackingId {
+  provider: string;
+  id: string;
+}
+
+export interface ReconSaasAndTrackingInfo {
+  saasServices: ReconSaasService[];
+  spfIncludes: string[];
+  spfLookupCount: number;
+  trackingIds: ReconTrackingId[];
+  openidConfig: {
+    found: boolean;
+    url: string;
+    issuer: string;
+    providerHint: string;
+  };
+  llmsTxt: {
+    found: boolean;
+    url: string;
+    preview: string;
+    length: number;
+  };
+  gpcFound: boolean;
+  changePasswordFound: boolean;
+  favicon: {
+    found: boolean;
+    url: string;
+    contentType: string;
+    sizeBytes: number;
+    sha256: string;
+    mmh3: number | null;
+  };
+}
+
+export interface ReconDocumentMetaEntry {
+  url: string;
+  fileName: string;
+  fileSizeBytes: number;
+  title: string;
+  author: string;
+  creator: string;
+  producer: string;
+  subject: string;
+  creationDate: string;
+  modDate: string;
+}
+
+export interface ReconDocumentMetaInfo {
+  pdfUrlsFound: number;
+  documents: ReconDocumentMetaEntry[];
+  note?: string;
+}
+
+export interface ReconDnsblEntry {
+  list: string;
+  target: string;
+  targetType: 'IP' | 'Domena';
+  status: 'clean' | 'listed' | 'skipped';
+  detail: string;
+}
+
+export interface ReconGleifLeiEntry {
+  lei: string;
+  legalName: string;
+  status: string;
+  jurisdiction: string;
+  city: string;
+  country: string;
+  registrationStatus: string;
+  nextRenewalDate: string;
+  gleifUrl: string;
+}
+
+export interface ReconReputationInfo {
+  dnsbl: ReconDnsblEntry[];
+  listedCount: number;
+  gleifEntries: ReconGleifLeiEntry[];
+  note?: string;
+}
+
 export interface ReconConfig {
   screenshot: boolean;
   business: boolean;
   registries: boolean;
+  emailIntel: boolean;
+  saasAndTracking: boolean;
+  documentMeta: boolean;
+  reputation: boolean;
   publicFiles: boolean;
   httpAndTech: boolean;
   dns: boolean;
@@ -421,6 +567,10 @@ export const DEFAULT_RECON_CONFIG: ReconConfig = {
   screenshot: true,
   business: true,
   registries: true,
+  emailIntel: true,
+  saasAndTracking: true,
+  documentMeta: true,
+  reputation: true,
   publicFiles: true,
   httpAndTech: true,
   dns: true,
@@ -475,6 +625,10 @@ export interface DomainReconResult {
   registries: ReconPublicRegistriesInfo;
   wayback: ReconWaybackInfo;
   ecosystem: ReconEcosystemInfo;
+  emailIntel?: ReconEmailIntelInfo;
+  saasAndTracking?: ReconSaasAndTrackingInfo;
+  documentMeta?: ReconDocumentMetaInfo;
+  reputation?: ReconReputationInfo;
   pagesScanned?: ScannedPageInfo[];
   pendingUrls?: string[];
   skippedAlreadyScanned?: number;

@@ -50,9 +50,10 @@ import {
   RECON_OPTION_SPECS,
   ReconConfigPanel,
 } from './ReconConfigPanel.tsx';
+import { ReconDeepOsintSections } from './ReconDeepOsintSections.tsx';
 import { ReconExtendedSections } from './ReconExtendedSections.tsx';
 
-type ReconSectionTab = 'all' | 'business' | 'files' | 'http' | 'dns_tls' | 'subdomains';
+type ReconSectionTab = 'all' | 'business' | 'files' | 'http' | 'dns_tls' | 'subdomains' | 'deep';
 
 const RECON_SUBPAGE_PRESETS = [30, 50, 100, 200, 500, 1000] as const;
 const RECON_MAX_SUBPAGES_LIMIT = 1000;
@@ -248,6 +249,14 @@ export function ReconView({
       ids.add('dns_tls');
     }
     if (resultModules.ctSubdomains) ids.add('subdomains');
+    if (
+      resultModules.emailIntel ||
+      resultModules.saasAndTracking ||
+      resultModules.documentMeta ||
+      resultModules.reputation
+    ) {
+      ids.add('deep');
+    }
     return ids;
   }, [resultModules]);
 
@@ -1182,6 +1191,15 @@ export function ReconView({
                     label: `5. Subdomeny (${result.ctSubdomains.totalUniqueSubdomains})`,
                     visible: resultModules.ctSubdomains,
                   },
+                  {
+                    id: 'deep' as const,
+                    label: '6. E-mail, SaaS, PDF i reputacja',
+                    visible:
+                      resultModules.emailIntel ||
+                      resultModules.saasAndTracking ||
+                      resultModules.documentMeta ||
+                      resultModules.reputation,
+                  },
                 ]
               )
                 .filter((tab) => tab.visible)
@@ -1316,6 +1334,59 @@ export function ReconView({
                             </dd>
                           </div>
                         )}
+                        <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                          <div className="text-[11px] text-slate-500">
+                            Oficjalne wyszukiwarki rejestrów:
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <a
+                              href="https://aplikacja.ceidg.gov.pl/ceidg/ceidg.public.ui/search.aspx"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => {
+                                const firstNip = result.business.identifiers.nip[0]?.replace(/\D/g, '');
+                                if (firstNip) void handleCopy('ceidg-nip', firstNip);
+                              }}
+                              title="Otwórz oficjalną wyszukiwarkę CEIDG (skopiowano NIP)"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-700 bg-white border border-slate-200 rounded hover:border-blue-300 hover:bg-blue-50/40"
+                            >
+                              <span>CEIDG</span>
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                            <a
+                              href="https://wyszukiwarkaregon.stat.gov.pl/appBIR/index.aspx"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => {
+                                const val =
+                                  result.business.identifiers.regon[0] ||
+                                  result.business.identifiers.nip[0]?.replace(/\D/g, '');
+                                if (val) void handleCopy('regon-id', val);
+                              }}
+                              title="Otwórz oficjalną bazę GUS REGON (skopiowano REGON/NIP)"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-700 bg-white border border-slate-200 rounded hover:border-blue-300 hover:bg-blue-50/40"
+                            >
+                              <span>GUS REGON</span>
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                            <a
+                              href="https://wyszukiwarka-krs.ms.gov.pl/"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => {
+                                const val =
+                                  result.business.identifiers.krs[0] ||
+                                  result.business.identifiers.nip[0]?.replace(/\D/g, '');
+                                if (val) void handleCopy('krs-id', val);
+                              }}
+                              title="Otwórz oficjalną wyszukiwarkę KRS (skopiowano KRS/NIP)"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-700 bg-white border border-slate-200 rounded hover:border-blue-300 hover:bg-blue-50/40"
+                            >
+                              <span>KRS</span>
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          </div>
+                        </div>
                       </dl>
                     )}
                   </div>
@@ -2093,6 +2164,15 @@ export function ReconView({
             showRdap={showSection('dns_tls') && resultModules.rdapDomain}
             showNetwork={showSection('dns_tls') && resultModules.network}
             showSubdomains={showSection('subdomains') && resultModules.ctSubdomains}
+          />
+
+          {/* Deep Keyless OSINT: Email Intel, SaaS/Tracking/SSO/Favicon, PDF Metadata, DNSBL & GLEIF */}
+          <ReconDeepOsintSections
+            result={result}
+            showEmailIntel={showSection('deep') && resultModules.emailIntel}
+            showSaasAndTracking={showSection('deep') && resultModules.saasAndTracking}
+            showDocumentMeta={showSection('deep') && resultModules.documentMeta}
+            showReputation={showSection('deep') && resultModules.reputation}
           />
         </section>
       )}

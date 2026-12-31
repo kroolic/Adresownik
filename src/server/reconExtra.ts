@@ -633,6 +633,56 @@ export async function inspectCtSubdomains(
 // 4. Public Business Registries (Biała Lista VAT MF, KRS API MS, EU VIES)
 // ---------------------------------------------------------------------------
 
+function parseVatSubject(
+  subject: Record<string, unknown>,
+  fallbackNip: string,
+  querySource: 'NIP' | 'REGON'
+): ReconVatRegistryEntry | null {
+  if (typeof subject.name !== 'string') return null;
+
+  const accounts = Array.isArray(subject.accountNumbers) ? subject.accountNumbers : [];
+  const address =
+    (typeof subject.workingAddress === 'string' && subject.workingAddress) ||
+    (typeof subject.residenceAddress === 'string' && subject.residenceAddress) ||
+    '';
+
+  const extractPeople = (rawArr: unknown, rolePrefix: string): string[] => {
+    if (!Array.isArray(rawArr)) return [];
+    const list: string[] = [];
+    for (const item of rawArr) {
+      if (!item || typeof item !== 'object') continue;
+      const p = item as Record<string, unknown>;
+      const full = [p.firstName, p.lastName, p.companyName]
+        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        .join(' ')
+        .trim();
+      if (full) list.push(`${full} (${rolePrefix})`);
+    }
+    return list;
+  };
+
+  const representatives = [
+    ...extractPeople(subject.representatives, 'reprezentant'),
+    ...extractPeople(subject.authorizedClerks, 'prokurent'),
+    ...extractPeople(subject.partners, 'wspólnik'),
+  ].slice(0, 10);
+
+  return {
+    nip: typeof subject.nip === 'string' && subject.nip ? subject.nip : fallbackNip,
+    name: subject.name,
+    statusVat: typeof subject.statusVat === 'string' ? subject.statusVat : '',
+    regon: typeof subject.regon === 'string' ? subject.regon : '',
+    krs: typeof subject.krs === 'string' ? subject.krs : '',
+    address,
+    registrationDate:
+      typeof subject.registrationLegalDate === 'string' ? subject.registrationLegalDate : '',
+    accountNumbersCount: accounts.length,
+    hasVirtualAccounts: Boolean(subject.hasVirtualAccounts),
+    representatives: representatives.length > 0 ? representatives : undefined,
+    querySource,
+  };
+}
+
 async function queryPolishVatWhitelist(
   nipDigits: string,
   signal?: AbortSignal
@@ -646,26 +696,28 @@ async function queryPolishVatWhitelist(
     const root = res.data as Record<string, unknown>;
     const result = root.result as Record<string, unknown> | undefined;
     const subject = result?.subject as Record<string, unknown> | undefined;
-    if (!subject || typeof subject.name !== 'string') return null;
+    if (!subject) return null;
+    return parseVatSubject(subject, nipDigits, 'NIP');
+  } catch {
+    return null;
+  }
+}
 
-    const accounts = Array.isArray(subject.accountNumbers) ? subject.accountNumbers : [];
-    const address =
-      (typeof subject.workingAddress === 'string' && subject.workingAddress) ||
-      (typeof subject.residenceAddress === 'string' && subject.residenceAddress) ||
-      '';
-
-    return {
-      nip: typeof subject.nip === 'string' ? subject.nip : nipDigits,
-      name: subject.name,
-      statusVat: typeof subject.statusVat === 'string' ? subject.statusVat : '',
-      regon: typeof subject.regon === 'string' ? subject.regon : '',
-      krs: typeof subject.krs === 'string' ? subject.krs : '',
-      address,
-      registrationDate:
-        typeof subject.registrationLegalDate === 'string' ? subject.registrationLegalDate : '',
-      accountNumbersCount: accounts.length,
-      hasVirtualAccounts: Boolean(subject.hasVirtualAccounts),
-    };
+async function queryPolishVatWhitelistByRegon(
+  regonDigits: string,
+  signal?: AbortSignal
+): Promise<ReconVatRegistryEntry | null> {
+  if (!/^\d{9}$|^\d{14}$/.test(regonDigits)) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  const url = `https://wl-api.mf.gov.pl/api/search/regon/${regonDigits}?date=${today}`;
+  try {
+    const res = await fetchJsonWithTimeout(url, { timeoutMs: 6500, signal });
+    if (!res.ok || !res.data || typeof res.data !== 'object') return null;
+    const root = res.data as Record<string, unknown>;
+    const result = root.result as Record<string, unknown> | undefined;
+    const subject = result?.subject as Record<string, unknown> | undefined;
+    if (!subject) return null;
+    return parseVatSubject(subject, '', 'REGON');
   } catch {
     return null;
   }
@@ -812,32 +864,51 @@ export async function inspectPublicRegistries(
   signal?: AbortSignal
 ): Promise<ReconPublicRegistriesInfo> {
   const nips = identifiers.nip.map((n) => n.replace(/\D/g, '')).filter((n) => n.length === 10).slice(0, 2);
+  const regons = identifiers.regon
+    .map((r) => r.replace(/\D/g, ''))
+    .filter((r) => r.length === 9 || r.length === 14)
+    .slice(0, 2);
   const krsSet = new Set(
     identifiers.krs.map((k) => k.replace(/\D/g, '').padStart(10, '0')).filter((k) => k.length === 10)
   );
-  const vatEuList = identifiers.vatEu.slice(0, 2);
 
-  if (nips.length === 0 && krsSet.size === 0 && vatEuList.length === 0) {
+  // Automatically check every detected Polish NIP in EU VIES as PL<NIP> too (keyless!)
+  const vatEuSet = new Set(identifiers.vatEu.map((v) => v.replace(/\s+/g, '').toUpperCase()));
+  for (const nip of nips) {
+    vatEuSet.add(`PL${nip}`);
+  }
+  const vatEuList = Array.from(vatEuSet).slice(0, 3);
+
+  if (nips.length === 0 && regons.length === 0 && krsSet.size === 0 && vatEuList.length === 0) {
     return {
       checked: false,
       vatList: [],
       krsList: [],
       viesList: [],
       notes: [
-        'Na badanych stronach nie wykryto numerów NIP, KRS ani VAT-EU, więc zapytania do rejestrów (Biała Lista VAT, KRS, VIES) zostały pominięte.',
+        'Na badanych stronach nie wykryto numerów NIP, REGON, KRS ani VAT-EU, więc zapytania do rejestrów (Biała Lista VAT, KRS, VIES) zostały pominięte.',
       ],
     };
   }
 
   const notes: string[] = [];
 
-  // Query Biała Lista VAT & VIES first (Biała Lista may also reveal KRS!)
-  const [vatResults, viesResults] = await Promise.all([
+  // Query Biała Lista VAT (by NIP + by REGON if no NIP matched) & EU VIES in parallel
+  const [vatByNipResults, vatByRegonResults, viesResults] = await Promise.all([
     Promise.all(nips.map((nip) => queryPolishVatWhitelist(nip, signal))),
+    nips.length === 0
+      ? Promise.all(regons.map((reg) => queryPolishVatWhitelistByRegon(reg, signal)))
+      : Promise.resolve([]),
     Promise.all(vatEuList.map((vat) => queryEuVies(vat, signal))),
   ]);
 
-  const vatList = vatResults.filter((v): v is ReconVatRegistryEntry => v !== null);
+  const vatMap = new Map<string, ReconVatRegistryEntry>();
+  for (const v of [...vatByNipResults, ...vatByRegonResults]) {
+    if (!v) continue;
+    const key = v.nip || v.regon || v.name;
+    if (!vatMap.has(key)) vatMap.set(key, v);
+  }
+  const vatList = Array.from(vatMap.values());
   const viesList = viesResults.filter((v): v is ReconViesRegistryEntry => v !== null);
 
   for (const v of vatList) {
@@ -850,14 +921,14 @@ export async function inspectPublicRegistries(
   const krsResults = await Promise.all(krsIds.map((k) => queryPolishKrs(k, signal)));
   const krsList = krsResults.filter((k): k is ReconKrsRegistryEntry => k !== null);
 
-  if (nips.length > 0 && vatList.length === 0) {
-    notes.push('Nie udało się pobrać wpisu z Białej Listy VAT MF dla wykrytego numeru NIP.');
+  if ((nips.length > 0 || regons.length > 0) && vatList.length === 0) {
+    notes.push('Biała Lista VAT MF nie zwróciła wpisu (lub była chwilowo niedostępna z serwera chmurowego).');
   }
   if (krsIds.length > 0 && krsList.length === 0) {
     notes.push('Nie udało się pobrać odpisu z otwartego API KRS dla wykrytego numeru KRS.');
   }
   if (vatEuList.length > 0 && viesList.length === 0) {
-    notes.push('System VIES (UE) nie odpowiedział na zapytanie weryfikacyjne VAT-EU.');
+    notes.push('System EU VIES chwilowo nie odpowiedział na zapytanie weryfikacyjne VAT-EU.');
   }
 
   return {

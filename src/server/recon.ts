@@ -12,7 +12,9 @@ import {
   type ReconCookieInfo,
   type ReconCtSubdomainsInfo,
   type ReconDnsInfo,
+  type ReconDocumentMetaInfo,
   type ReconEcosystemInfo,
+  type ReconEmailIntelInfo,
   type ReconFeedLink,
   type ReconHttpAndTech,
   type ReconNetworkInfo,
@@ -20,17 +22,33 @@ import {
   type ReconPublicFile,
   type ReconPublicRegistriesInfo,
   type ReconRdapDomainInfo,
+  type ReconReputationInfo,
+  type ReconSaasAndTrackingInfo,
   type ReconSchemaEntity,
   type ReconSecurityHeader,
   type ReconSocialLink,
   type ReconTechItem,
   type ReconThumbnailInfo,
   type ReconTlsInfo,
+  type ReconTrackingId,
   type ReconWaybackInfo,
   type ScannedPageInfo,
 } from '../types.ts';
 import { SessionCookieJar } from './cookieJar.ts';
 import { MAX_ALLOWED_SUBPAGES, sanitizeCrawlerConfig } from './extractor.ts';
+import {
+  emptyDocumentMeta,
+  emptyEmailIntel,
+  emptyReputation,
+  emptySaasAndTracking,
+  extractEmailsFromHtml,
+  extractPdfLinksFromHtml,
+  extractTrackingIdsFromHtml,
+  inspectEmailIntelligence,
+  inspectPublicDocuments,
+  inspectReputationAndGleif,
+  inspectSaasAndTracking,
+} from './reconDeepOsint.ts';
 import { captureHomepageThumbnail, emptyThumbnail } from './reconThumbnail.ts';
 import {
   deriveApexDomain,
@@ -1957,6 +1975,10 @@ export function sanitizeReconConfig(raw?: Partial<ReconConfig> | null): ReconCon
     ctSubdomains: pick('ctSubdomains'),
     wayback: pick('wayback'),
     ecosystem: pick('ecosystem'),
+    emailIntel: pick('emailIntel'),
+    saasAndTracking: pick('saasAndTracking'),
+    documentMeta: pick('documentMeta'),
+    reputation: pick('reputation'),
   };
 }
 
@@ -2151,7 +2173,10 @@ export async function runDomainRecon(
   const clampedSubpages = crawlSubpages
     ? Math.max(0, Math.min(MAX_ALLOWED_SUBPAGES, Math.floor(options?.maxSubpages ?? 30)))
     : 0;
-  const canCrawlSubpages = crawlSubpages && clampedSubpages > 0 && (config.business || config.registries);
+  const canCrawlSubpages =
+    crawlSubpages &&
+    clampedSubpages > 0 &&
+    (config.business || config.registries || config.emailIntel || config.documentMeta);
 
   const cookieJar = crawlerConfig.cookieJarEnabled ? new SessionCookieJar() : undefined;
   const warnings: string[] = [];
@@ -2213,13 +2238,19 @@ export async function runDomainRecon(
 
   const needsMainPageFetch =
     !skipEntryFetch &&
-    (config.httpAndTech || config.business || config.registries || config.ecosystem);
+    (config.httpAndTech ||
+      config.business ||
+      config.registries ||
+      config.ecosystem ||
+      config.emailIntel ||
+      config.saasAndTracking ||
+      config.documentMeta);
 
   // Count exact active steps so progress bar reaches 100% accurately
   const totalSteps =
     (needsMainPageFetch ? 1 : 0) +
     (config.screenshot ? 1 : 0) +
-    (canCrawlSubpages ? 1 : config.business ? 1 : 0) +
+    (canCrawlSubpages || config.business ? 1 : 0) +
     (config.publicFiles ? 1 : 0) +
     (config.dns ? 1 : 0) +
     (config.tls ? 1 : 0) +
@@ -2228,7 +2259,11 @@ export async function runDomainRecon(
     (config.ctSubdomains ? 1 : 0) +
     (config.wayback ? 1 : 0) +
     (config.ecosystem ? 1 : 0) +
-    (config.registries ? 1 : 0);
+    (config.registries ? 1 : 0) +
+    (config.emailIntel ? 1 : 0) +
+    (config.saasAndTracking ? 1 : 0) +
+    (config.documentMeta ? 1 : 0) +
+    (config.reputation ? 1 : 0);
 
   const safeTotalSteps = Math.max(1, totalSteps);
   let completedSteps = 0;
@@ -2411,9 +2446,45 @@ export async function runDomainRecon(
 
   // Stage 2: Business data extraction + full resumable batched subpage crawler (up to 1000 pages)
   const accumulator = new ReconBusinessAccumulator();
+  const discoveredEmailsMap = new Map<string, { email: string; sourceUrl: string }>();
+  const collectedTrackingMap = new Map<string, ReconTrackingId>();
+  const collectedPdfUrls = new Set<string>();
   const queueMap = new Map<string, { url: string; score: number }>();
   let robotsPolicy: ParsedRobotsPolicy | null = null;
   let stoppedEarly = false;
+  let wafBlockProvider: string | null = null;
+
+  const collectDeepSignalsFromPage = (html: string, pageUrl: string) => {
+    if (!html) return;
+    if (config.emailIntel && discoveredEmailsMap.size < 80) {
+      for (const em of extractEmailsFromHtml(html)) {
+        if (!discoveredEmailsMap.has(em) && discoveredEmailsMap.size < 80) {
+          discoveredEmailsMap.set(em, { email: em, sourceUrl: pageUrl });
+        }
+      }
+    }
+    if (config.saasAndTracking && collectedTrackingMap.size < 40) {
+      for (const tr of extractTrackingIdsFromHtml(html)) {
+        const key = `${tr.provider}|${tr.id}`;
+        if (!collectedTrackingMap.has(key) && collectedTrackingMap.size < 40) {
+          collectedTrackingMap.set(key, tr);
+        }
+      }
+    }
+    if (config.documentMeta && collectedPdfUrls.size < 20) {
+      for (const pdfUrl of extractPdfLinksFromHtml(html, pageUrl)) {
+        if (collectedPdfUrls.size >= 20) break;
+        try {
+          const parsedPdf = new URL(pdfUrl);
+          if (isSameSiteHostname(finalUrlObj, parsedPdf)) {
+            collectedPdfUrls.add(pdfUrl);
+          }
+        } catch {
+          // ignore invalid URL
+        }
+      }
+    }
+  };
 
   const buildSnapshot = (
     registriesSnapshot: ReconPublicRegistriesInfo,
@@ -2441,6 +2512,10 @@ export async function runDomainRecon(
       registries: registriesSnapshot,
       wayback,
       ecosystem,
+      emailIntel: emptyEmailIntel(),
+      saasAndTracking: emptySaasAndTracking(),
+      documentMeta: emptyDocumentMeta(),
+      reputation: emptyReputation(),
       pagesScanned: [...pagesScanned],
       pendingUrls: getPendingUrlsSnapshot(queueMap),
       skippedAlreadyScanned,
@@ -2450,7 +2525,14 @@ export async function runDomainRecon(
     };
   };
 
-  if ((config.business || config.registries) && !signal?.aborted) {
+  const needsPageAnalysisStage =
+    config.business ||
+    config.registries ||
+    config.emailIntel ||
+    config.saasAndTracking ||
+    config.documentMeta;
+
+  if (needsPageAnalysisStage && !signal?.aborted) {
     // 2a. Check robots.txt policy if enabled in crawler settings
     if (canCrawlSubpages && crawlerConfig.respectRobotsTxt) {
       diagnostics.robotsChecked = true;
@@ -2560,7 +2642,7 @@ export async function runDomainRecon(
       return null;
     };
 
-    const wafBlockProvider = detectBotProtectionChallenge(capture);
+    wafBlockProvider = detectBotProtectionChallenge(capture);
 
     if (wafBlockProvider && capture) {
       warnings.push(
@@ -2581,6 +2663,7 @@ export async function runDomainRecon(
       visited.add(inputCanon);
       visited.add(mainCanon);
 
+      collectDeepSignalsFromPage(capture.html, capture.finalUrl);
       const mainIngest = accumulator.ingestPage(capture.html, capture.finalUrl, true);
       if (!targetAlreadyVisited) {
         pagesScanned.push({
@@ -2709,6 +2792,7 @@ export async function runDomainRecon(
             visited.add(fetchedFinalCanon);
 
             if (outcome.value.html && outcome.value.html.trim().length >= 40) {
+              collectDeepSignalsFromPage(outcome.value.html, outcome.value.finalUrl);
               const ingested = accumulator.ingestPage(
                 outcome.value.html,
                 outcome.value.finalUrl,
@@ -2823,14 +2907,109 @@ export async function runDomainRecon(
     vatEu: Array.from(accumulator.identifiers.vatEu),
   };
 
+  const hasDeepModules =
+    config.emailIntel || config.saasAndTracking || config.documentMeta || config.reputation;
+
   const registries: ReconPublicRegistriesInfo =
     config.registries && !signal?.aborted
       ? await trackStep(
           'Publiczne rejestry firmowe (Biała Lista VAT, KRS, VIES)',
-          'Finalizowanie raportu rekonesansu...',
+          hasDeepModules
+            ? 'Uruchamianie głębokiej analizy e-mail, SaaS, PDF i reputacji...'
+            : 'Finalizowanie raportu rekonesansu...',
           () => inspectPublicRegistries(identifiersForRegistries, signal)
         )
       : emptyRegistries();
+
+  // Stage 4: Deep keyless OSINT modules in parallel (Email Intel, SaaS/Tracking/SSO/Favicon, PDF Metadata, DNSBL & GLEIF)
+  const effectiveMailDomain = config.dns ? dnsInfo.mailDomain : apexDomain;
+  const krsCandidatesForGleif = Array.from(
+    new Set(
+      [
+        ...identifiersForRegistries.krs,
+        ...registries.krsList.map((k) => k.krs),
+        ...registries.vatList.map((v) => v.krs),
+      ].filter((v): v is string => Boolean(v && v.trim()))
+    )
+  );
+  const entityNamesForGleif = Array.from(
+    new Set(
+      [
+        ...registries.krsList.map((k) => k.name),
+        ...registries.vatList.map((v) => v.name),
+        tlsInfo.subjectOrg,
+      ].filter((v): v is string => Boolean(v && v.trim()))
+    )
+  );
+
+  const emailIntelPromise: Promise<ReconEmailIntelInfo> =
+    config.emailIntel && !signal?.aborted
+      ? trackStep(
+          'Analiza e-maili, Gravatar, OpenPGP oraz DKIM / MTA-STS / TLS-RPT',
+          'Sprawdzanie pozostałych źródeł OSINT...',
+          () =>
+            inspectEmailIntelligence({
+              discoveredEmails: Array.from(discoveredEmailsMap.values()),
+              mailDomain: effectiveMailDomain,
+              apexDomain,
+              signal,
+            })
+        )
+      : Promise.resolve(emptyEmailIntel());
+
+  const saasAndTrackingPromise: Promise<ReconSaasAndTrackingInfo> =
+    config.saasAndTracking && !signal?.aborted
+      ? trackStep(
+          'Ekosystem SaaS (SPF/TXT), ID analityczne, OpenID SSO, llms.txt i Favicon',
+          'Sprawdzanie pozostałych źródeł OSINT...',
+          () =>
+            inspectSaasAndTracking({
+              origin,
+              mailDomain: effectiveMailDomain,
+              dnsTxt: dnsInfo.txt,
+              spfRecord: dnsInfo.spf,
+              collectedTrackingIds: Array.from(collectedTrackingMap.values()),
+              mainHtml: !wafBlockProvider && capture ? capture.html : '',
+              signal,
+            })
+        )
+      : Promise.resolve(emptySaasAndTracking());
+
+  const documentMetaPromise: Promise<ReconDocumentMetaInfo> =
+    config.documentMeta && !signal?.aborted
+      ? trackStep(
+          'Metadane publicznych dokumentów PDF',
+          'Sprawdzanie pozostałych źródeł OSINT...',
+          () =>
+            inspectPublicDocuments({
+              pdfUrls: Array.from(collectedPdfUrls),
+              signal,
+            })
+        )
+      : Promise.resolve(emptyDocumentMeta());
+
+  const reputationPromise: Promise<ReconReputationInfo> =
+    config.reputation && !signal?.aborted
+      ? trackStep(
+          'Reputacja DNSBL (IP i domena) oraz rejestr GLEIF (LEI)',
+          'Finalizowanie raportu rekonesansu...',
+          () =>
+            inspectReputationAndGleif({
+              primaryIp,
+              apexDomain,
+              krsNumbers: krsCandidatesForGleif,
+              entityNames: entityNamesForGleif,
+              signal,
+            })
+        )
+      : Promise.resolve(emptyReputation());
+
+  const [emailIntel, saasAndTracking, documentMeta, reputation] = await Promise.all([
+    emailIntelPromise,
+    saasAndTrackingPromise,
+    documentMetaPromise,
+    reputationPromise,
+  ]);
 
   diagnostics.cookiesStored = cookieJar?.size ?? 0;
 
@@ -2869,6 +3048,10 @@ export async function runDomainRecon(
     registries,
     wayback,
     ecosystem,
+    emailIntel,
+    saasAndTracking,
+    documentMeta,
+    reputation,
     pagesScanned,
     pendingUrls: getPendingUrlsSnapshot(queueMap),
     skippedAlreadyScanned,
@@ -2937,6 +3120,10 @@ export async function runManualRecon(
     ctSubdomains: false,
     wayback: false,
     ecosystem: false,
+    emailIntel: false,
+    saasAndTracking: false,
+    documentMeta: false,
+    reputation: false,
   };
 
   return {
@@ -2959,6 +3146,10 @@ export async function runManualRecon(
     registries,
     wayback: emptyWayback(apexDomain),
     ecosystem: emptyEcosystem(),
+    emailIntel: emptyEmailIntel(),
+    saasAndTracking: emptySaasAndTracking(),
+    documentMeta: emptyDocumentMeta(),
+    reputation: emptyReputation(),
     pagesScanned: [
       {
         url: baseUrl,

@@ -634,6 +634,10 @@ export default function App() {
         ctSubdomains: reconConfig.ctSubdomains && !prevMods.ctSubdomains,
         wayback: reconConfig.wayback && !prevMods.wayback,
         ecosystem: reconConfig.ecosystem && !prevMods.ecosystem,
+        emailIntel: reconConfig.emailIntel && !prevMods.emailIntel,
+        saasAndTracking: reconConfig.saasAndTracking && !prevMods.saasAndTracking,
+        documentMeta: reconConfig.documentMeta && !prevMods.documentMeta,
+        reputation: reconConfig.reputation && !prevMods.reputation,
       };
       if (countEnabledReconModules(continuationConfig) > 0) {
         effectiveReconConfig = continuationConfig;

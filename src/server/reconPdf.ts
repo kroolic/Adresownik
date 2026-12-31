@@ -751,6 +751,10 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
               'Rejestracja / Rachunki',
               `Data: ${safeStr(v.registrationDate, 30) || '—'}  |  Rachunki bankowe: ${v.accountNumbersCount ?? 0}`
             );
+            const vatReps = safeArr<string>(v.representatives, 12);
+            if (vatReps.length > 0) {
+              drawKeyValue('Reprezentanci / wspólnicy (MF)', vatReps.join(', '));
+            }
           }
         }
 
@@ -1168,11 +1172,294 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
     }
 
     // =========================================================================
-    // SECTION 7: SCANNED SUBPAGES — CLEAN COMPACT TABLE
+    // SECTION 7: EMAIL INTEL, GRAVATAR, OPENPGP & DKIM / MTA-STS / TLS-RPT
+    // =========================================================================
+    if (!mods || mods.emailIntel) {
+      const ei = result.emailIntel;
+      drawSectionHeader('07', 'Analiza e-maili, Gravatar, OpenPGP oraz DKIM / MTA-STS / TLS-RPT');
+      if (ei) {
+        const emailsList = safeArr(ei.emails, 50);
+        drawKeyValue(
+          'Wykryte adresy e-mail',
+          emailsList.length > 0
+            ? `${emailsList.length} unikalnych (${emailsList
+                .slice(0, 12)
+                .map((e) => safeStr(e.email, 60))
+                .join(', ')}${emailsList.length > 12 ? ` … +${emailsList.length - 12}` : ''})`
+            : 'Nie wykryto adresów e-mail na badanych stronach',
+          { mono: emailsList.length > 0 }
+        );
+        drawKeyValue(
+          'Wzorzec adresacji',
+          ei.namingPattern
+            ? `${safeStr(ei.namingPattern, 60)} (próba: ${ei.namingPatternSampleCount})`
+            : 'Brak jednoznacznego wzorca imiennego',
+          { mono: Boolean(ei.namingPattern) }
+        );
+        const relDoms = safeArr(ei.relatedDomains, 20);
+        if (relDoms.length > 0) {
+          drawKeyValue(
+            'Powiązane domeny e-mail',
+            relDoms
+              .map(
+                (d) =>
+                  `${safeStr(d.domain, 50)} (×${d.count}${d.isFreeProvider ? ', darmowa' : ''})`
+              )
+              .join('; '),
+            { mono: true }
+          );
+        }
+
+        const gravs = safeArr(ei.gravatars, 10);
+        if (gravs.length > 0) {
+          drawSubHeading(`Profile publiczne Gravatar (${gravs.length})`);
+          drawBulletList(
+            gravs.map(
+              (g) =>
+                `${safeStr(g.displayName || g.email, 60)} <${safeStr(g.email, 60)}>${
+                  g.about ? ` · ${safeStr(g.about, 80)}` : ''
+                }`
+            )
+          );
+        }
+
+        const pgps = safeArr(ei.pgpKeys, 10);
+        if (pgps.length > 0) {
+          drawSubHeading(`Klucze publiczne OpenPGP (${pgps.length})`);
+          drawBulletList(
+            pgps.map(
+              (k) =>
+                `${safeStr(k.email, 60)} — ${safeStr(k.source, 30)} (${safeStr(k.keyUrl, 90)})`
+            ),
+            true
+          );
+        }
+
+        drawSubHeading('Rozszerzone zabezpieczenia poczty (DKIM / MTA-STS / TLS-RPT)');
+        const dkims = safeArr(ei.dkimSelectors, 16);
+        drawKeyValue(
+          'Selektory DKIM',
+          dkims.length > 0
+            ? dkims
+                .map((d) => `${safeStr(d.selector, 24)} (${safeStr(d.providerHint, 35)})`)
+                .join(', ')
+            : 'Brak odpowiedzi dla 16 popularnych selektorów',
+          {
+            mono: dkims.length > 0,
+            badge: {
+              text: dkims.length > 0 ? `WYKRYTO (${dkims.length})` : 'BRAK',
+              tone: dkims.length > 0 ? 'emerald' : 'neutral',
+            },
+          }
+        );
+        drawKeyValue(
+          'MTA-STS (RFC 8461)',
+          ei.mtaSts?.dnsFound
+            ? `Tryb: ${safeStr(ei.mtaSts.mode || 'aktywny', 24)}${
+                ei.mtaSts.maxAge ? ` · max_age: ${safeStr(ei.mtaSts.maxAge, 16)} s` : ''
+              }`
+            : 'Brak rekordu _mta-sts',
+          {
+            mono: Boolean(ei.mtaSts?.dnsFound),
+            badge: {
+              text: ei.mtaSts?.dnsFound ? 'OBECNY' : 'BRAK',
+              tone: ei.mtaSts?.dnsFound ? 'emerald' : 'amber',
+            },
+          }
+        );
+        drawKeyValue(
+          'TLS-RPT (RFC 8460)',
+          ei.tlsRpt?.found ? safeStr(ei.tlsRpt.rua || ei.tlsRpt.record, 180) : 'Brak rekordu _smtp._tls',
+          {
+            mono: Boolean(ei.tlsRpt?.found),
+            badge: {
+              text: ei.tlsRpt?.found ? 'OBECNY' : 'BRAK',
+              tone: ei.tlsRpt?.found ? 'emerald' : 'amber',
+            },
+          }
+        );
+      } else {
+        drawMutedNote('Brak danych modułu analizy e-maili.');
+      }
+    }
+
+    // =========================================================================
+    // SECTION 8: SAAS ECOSYSTEM (SPF/TXT), TRACKING IDS, SSO, LLMS & FAVICON
+    // =========================================================================
+    if (!mods || mods.saasAndTracking) {
+      const st = result.saasAndTracking;
+      drawSectionHeader('08', 'Ekosystem SaaS (SPF/TXT), ID analityczne, OpenID SSO i Favicon');
+      if (st) {
+        const saasList = safeArr(st.saasServices, 35);
+        if (saasList.length > 0) {
+          drawSubHeading(`Wykryte narzędzia SaaS z DNS TXT / SPF (${saasList.length})`);
+          drawBulletList(
+            saasList.map(
+              (s) =>
+                `${safeStr(s.name, 50)} [${safeStr(s.category, 32)} · ${safeStr(s.source, 16)}] — ${safeStr(s.evidence, 90)}`
+            )
+          );
+        }
+        const spfIncs = safeArr<string>(st.spfIncludes, 20);
+        if (spfIncs.length > 0) {
+          drawKeyValue(
+            `Łańcuch SPF (zapytań: ${st.spfLookupCount}/10)`,
+            spfIncs.join(', '),
+            {
+              mono: true,
+              badge:
+                st.spfLookupCount > 10
+                  ? { text: 'LIMIT > 10', tone: 'red' }
+                  : { text: 'OK', tone: 'emerald' },
+            }
+          );
+        }
+
+        const trIds = safeArr(st.trackingIds, 30);
+        if (trIds.length > 0) {
+          drawSubHeading(`Identyfikatory analityczne i reklamowe (${trIds.length})`);
+          drawBulletList(
+            trIds.map((t) => `${safeStr(t.provider, 36)}: ${safeStr(t.id, 60)}`),
+            true
+          );
+        }
+
+        drawSubHeading('OpenID Connect SSO, .well-known i odcisk Favicon');
+        drawKeyValue(
+          'OpenID Connect SSO',
+          st.openidConfig?.found
+            ? `${safeStr(st.openidConfig.providerHint || 'Wykryto', 40)}${
+                st.openidConfig.issuer ? ` — ${safeStr(st.openidConfig.issuer, 120)}` : ''
+              }`
+            : 'Brak /.well-known/openid-configuration',
+          {
+            mono: Boolean(st.openidConfig?.found),
+            badge: {
+              text: st.openidConfig?.found ? 'OBECNY' : 'BRAK',
+              tone: st.openidConfig?.found ? 'emerald' : 'neutral',
+            },
+          }
+        );
+        drawKeyValue(
+          'llms.txt / GPC / change-password',
+          `llms.txt: ${st.llmsTxt?.found ? `Tak (${st.llmsTxt.length} zn.)` : 'Nie'}  |  gpc.json: ${
+            st.gpcFound ? 'Tak' : 'Nie'
+          }  |  change-password: ${st.changePasswordFound ? 'Tak' : 'Nie'}`
+        );
+        if (st.favicon?.found) {
+          drawKeyValue(
+            'Favicon (Shodan mmh3)',
+            st.favicon.mmh3 !== null ? `http.favicon.hash:${st.favicon.mmh3}` : '—',
+            { mono: true }
+          );
+          if (st.favicon.sha256) {
+            drawKeyValue('Favicon SHA-256', st.favicon.sha256, { mono: true });
+          }
+        }
+      } else {
+        drawMutedNote('Brak danych modułu SaaS i ID analitycznych.');
+      }
+    }
+
+    // =========================================================================
+    // SECTION 9: PUBLIC PDF DOCUMENT METADATA
+    // =========================================================================
+    if (!mods || mods.documentMeta) {
+      const dm = result.documentMeta;
+      const docs = safeArr(dm?.documents, 10);
+      drawSectionHeader('09', `Metadane publicznych dokumentów PDF (${docs.length})`);
+      if (docs.length === 0) {
+        drawMutedNote(
+          dm?.note || 'Na przeskanowanych stronach nie wykryto publicznych dokumentów PDF.'
+        );
+      } else {
+        for (const d of docs) {
+          const metaSummary = [
+            d.author && `Autor: ${safeStr(d.author, 60)}`,
+            d.creator && `Program: ${safeStr(d.creator, 60)}`,
+            d.producer && `Generator: ${safeStr(d.producer, 60)}`,
+            d.creationDate && `Data: ${safeStr(d.creationDate, 24)}`,
+          ]
+            .filter(Boolean)
+            .join('  |  ');
+          drawKeyValue(
+            safeStr(d.fileName, 44),
+            metaSummary || 'Dokument PDF bez jawnych metadanych autora/programu'
+          );
+        }
+      }
+    }
+
+    // =========================================================================
+    // SECTION 10: REPUTATION (DNSBL) & GLEIF LEI
+    // =========================================================================
+    if (!mods || mods.reputation) {
+      const rp = result.reputation;
+      drawSectionHeader('10', 'Reputacja (DNSBL) i międzynarodowy rejestr GLEIF (LEI)');
+      if (rp) {
+        const dnsblList = safeArr(rp.dnsbl, 12);
+        if (dnsblList.length > 0) {
+          drawSubHeading('Listy blokad DNSBL (IP i domena)');
+          for (const entry of dnsblList) {
+            drawKeyValue(
+              safeStr(entry.list, 36),
+              `${safeStr(entry.targetType, 12)}: ${safeStr(entry.target, 50)} — ${safeStr(entry.detail, 90)}`,
+              {
+                mono: true,
+                badge: {
+                  text:
+                    entry.status === 'clean'
+                      ? 'CZYSTY'
+                      : entry.status === 'listed'
+                        ? 'NA LIŚCIE'
+                        : 'POMINIĘTO',
+                  tone:
+                    entry.status === 'clean'
+                      ? 'emerald'
+                      : entry.status === 'listed'
+                        ? 'red'
+                        : 'neutral',
+                },
+              }
+            );
+          }
+        }
+
+        const gleifList = safeArr(rp.gleifEntries, 5);
+        drawSubHeading(`Rejestr GLEIF LEI (${gleifList.length})`);
+        if (gleifList.length === 0) {
+          drawMutedNote('Nie znaleziono przypisanego kodu LEI w bazie GLEIF.');
+        } else {
+          for (const g of gleifList) {
+            drawKeyValue('Podmiot (GLEIF)', g.legalName);
+            drawKeyValue('Kod LEI', g.lei, {
+              mono: true,
+              badge: g.status
+                ? {
+                    text: safeStr(g.status, 18),
+                    tone: /active/i.test(g.status) ? 'emerald' : 'neutral',
+                  }
+                : undefined,
+            });
+            drawKeyValue(
+              'Jurysdykcja / Siedziba',
+              [g.jurisdiction, g.city, g.country, g.nextRenewalDate && `Odnowienie: ${g.nextRenewalDate}`]
+                .filter(Boolean)
+                .join(' · ')
+            );
+          }
+        }
+      } else {
+        drawMutedNote('Brak danych modułu reputacji i GLEIF.');
+      }
+    }
+
+    // =========================================================================
+    // SECTION 11: SCANNED SUBPAGES — CLEAN COMPACT TABLE
     // =========================================================================
     const scannedPages = safeArr(result.pagesScanned, 120);
     if (scannedPages.length > 0) {
-      drawSectionHeader('07', `Przeskanowane strony (${scannedPages.length})`);
+      drawSectionHeader('11', `Przeskanowane strony (${scannedPages.length})`);
       if (result.diagnostics) {
         const dg = result.diagnostics;
         const diagParts = [

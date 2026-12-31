@@ -98,7 +98,14 @@ export function ReconExtendedSections({
                           className="p-4 border border-slate-200 rounded-lg bg-slate-50/40 space-y-2"
                         >
                           <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <span className="text-sm font-semibold text-slate-900">{v.name}</span>
+                            <span className="text-sm font-semibold text-slate-900">
+                              {v.name}
+                              {v.querySource === 'REGON' && (
+                                <span className="ml-2 font-mono text-[11px] font-normal text-slate-500">
+                                  (wyszukano po REGON)
+                                </span>
+                              )}
+                            </span>
                             <span
                               className={`font-medium ${
                                 v.statusVat.toLowerCase().includes('czynny')
@@ -142,6 +149,16 @@ export function ReconExtendedSections({
                             <div className="text-slate-600 pt-1 border-t border-slate-200/70">
                               <span className="text-slate-500">Adres: </span>
                               {v.address}
+                            </div>
+                          )}
+                          {v.representatives && v.representatives.length > 0 && (
+                            <div className="text-slate-600 pt-1 border-t border-slate-200/70">
+                              <span className="text-slate-500">
+                                Reprezentanci / wspólnicy (MF):{' '}
+                              </span>
+                              <span className="text-slate-800">
+                                {v.representatives.join(', ')}
+                              </span>
                             </div>
                           )}
                         </div>
