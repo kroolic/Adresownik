@@ -1,10 +1,10 @@
-import { Clock, Globe, Info, Trash2, X } from 'lucide-react';
+import { Clock, Globe, Info, Radar, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { SavedScanRecord } from '../types.ts';
 import { formatDateTimePl, formatHost } from '../utils/export.ts';
 import { APP_VERSION, APP_VERSION_HISTORY } from '../version.ts';
 
-export type ActiveView = 'scanner' | 'history';
+export type ActiveView = 'scanner' | 'recon' | 'history';
 
 interface SidebarProps {
   activeView: ActiveView;
@@ -79,6 +79,24 @@ export function Sidebar({
           <span className="flex items-center gap-2.5 min-w-0">
             <Globe className="w-4 h-4 shrink-0 text-slate-500" />
             <span className="truncate">Skaner strony</span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onSelectView('recon');
+            onCloseMobile();
+          }}
+          className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+            activeView === 'recon'
+              ? 'bg-white text-slate-900 border border-slate-200'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 border border-transparent'
+          }`}
+        >
+          <span className="flex items-center gap-2.5 min-w-0">
+            <Radar className="w-4 h-4 shrink-0 text-slate-500" />
+            <span className="truncate">Rekonesans domeny</span>
           </span>
         </button>
 

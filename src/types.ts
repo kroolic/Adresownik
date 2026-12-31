@@ -144,3 +144,152 @@ export interface SiteFileInspectionResult {
   fetchedAt: string;
   note?: string;
 }
+
+export interface ReconSocialLink {
+  platform: string;
+  url: string;
+}
+
+export interface ReconFeedLink {
+  title: string;
+  type: string;
+  url: string;
+}
+
+export interface ReconSchemaEntity {
+  type: string;
+  name: string;
+  description?: string;
+  url?: string;
+}
+
+export interface ReconBusinessInfo {
+  phones: string[];
+  addresses: string[];
+  openingHours: string[];
+  identifiers: {
+    nip: string[];
+    regon: string[];
+    krs: string[];
+    vatEu: string[];
+  };
+  socialLinks: ReconSocialLink[];
+  feeds: ReconFeedLink[];
+  meta: {
+    title: string;
+    description: string;
+    canonical: string;
+    language: string;
+    generator: string;
+    ogTitle: string;
+    ogDescription: string;
+    ogSiteName: string;
+    ogType: string;
+    ogImage: string;
+    twitterCard: string;
+    twitterSite: string;
+  };
+  schemaEntities: ReconSchemaEntity[];
+  extraPagesChecked: string[];
+}
+
+export interface ReconPublicFile {
+  id: string;
+  name: string;
+  url: string;
+  found: boolean;
+  statusCode: number | null;
+  contentType: string;
+  summary: string;
+  content: string;
+  truncated: boolean;
+  sitemapUrlCount?: number;
+  sitemapSampleUrls?: Array<{ loc: string; lastmod?: string }>;
+}
+
+export interface ReconSecurityHeader {
+  name: string;
+  present: boolean;
+  value: string;
+  description: string;
+}
+
+export interface ReconTechItem {
+  name: string;
+  category: 'CMS' | 'Framework / Frontend' | 'Serwer / CDN' | 'Analityka / Marketing' | 'E-commerce' | 'Bezpieczeństwo / Inne';
+  evidence: string;
+}
+
+export interface ReconCookieInfo {
+  name: string;
+  domain: string;
+  path: string;
+  httpOnly: boolean;
+  secure: boolean;
+  sameSite: string;
+  expires: string;
+}
+
+export interface ReconHttpAndTech {
+  statusCode: number;
+  redirectChain: Array<{ from: string; to: string; status: number }>;
+  serverHeaders: Array<{ name: string; value: string }>;
+  securityHeaders: ReconSecurityHeader[];
+  technologies: ReconTechItem[];
+  cookies: ReconCookieInfo[];
+}
+
+export interface ReconDnsInfo {
+  queriedHost: string;
+  mailDomain: string;
+  a: string[];
+  aaaa: string[];
+  cname: string[];
+  mx: Array<{ exchange: string; priority: number }>;
+  mailProviderHint: string | null;
+  ns: string[];
+  txt: string[];
+  spf: string | null;
+  dmarc: {
+    record: string | null;
+    policy: string | null;
+    rua: string | null;
+  };
+  caa: string[];
+  verificationTokens: string[];
+}
+
+export interface ReconTlsInfo {
+  available: boolean;
+  authorized: boolean;
+  authorizationError?: string;
+  protocol: string;
+  cipher: string;
+  subjectCn: string;
+  subjectOrg: string;
+  issuerCn: string;
+  issuerOrg: string;
+  validFrom: string;
+  validTo: string;
+  daysRemaining: number | null;
+  isExpired: boolean;
+  san: string[];
+  sanTotalCount: number;
+  serialNumber: string;
+  fingerprint256: string;
+  error?: string;
+}
+
+export interface DomainReconResult {
+  targetUrl: string;
+  finalUrl: string;
+  origin: string;
+  hostname: string;
+  scannedAt: string;
+  durationMs: number;
+  business: ReconBusinessInfo;
+  publicFiles: ReconPublicFile[];
+  httpAndTech: ReconHttpAndTech;
+  dns: ReconDnsInfo;
+  tls: ReconTlsInfo;
+}

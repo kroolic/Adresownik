@@ -22,11 +22,13 @@ import {
   CrawlerSettingsPanel,
 } from './components/CrawlerSettingsPanel.tsx';
 import { HistoryView } from './components/HistoryView.tsx';
+import { ReconView } from './components/ReconView.tsx';
 import { type ActiveView, Sidebar } from './components/Sidebar.tsx';
 import { SiteFileModal } from './components/SiteFileModal.tsx';
 import {
   DEFAULT_CRAWLER_CONFIG,
   type CrawlerConfig,
+  type DomainReconResult,
   type ExtractionProgress,
   type ExtractionResult,
   type ExtractionStreamEvent,
@@ -106,8 +108,14 @@ export default function App() {
   const [siteFileError, setSiteFileError] = useState<string | null>(null);
   const [siteFileData, setSiteFileData] = useState<SiteFileInspectionResult | null>(null);
 
+  const [reconUrlInput, setReconUrlInput] = useState('');
+  const [reconResult, setReconResult] = useState<DomainReconResult | null>(null);
+  const [reconLoading, setReconLoading] = useState(false);
+  const [reconError, setReconError] = useState<string | null>(null);
+
   const abortControllerRef = useRef<AbortController | null>(null);
   const siteFileAbortRef = useRef<AbortController | null>(null);
+  const reconAbortRef = useRef<AbortController | null>(null);
   const siteFileCacheRef = useRef<Map<string, SiteFileInspectionResult>>(new Map());
   const latestPartialRef = useRef<ExtractionResult | null>(null);
 
@@ -115,6 +123,7 @@ export default function App() {
     return () => {
       abortControllerRef.current?.abort();
       siteFileAbortRef.current?.abort();
+      reconAbortRef.current?.abort();
     };
   }, []);
 
@@ -456,6 +465,15 @@ export default function App() {
   };
 
   const handleTopBarExport = () => {
+    if (activeView === 'recon') {
+      if (!reconResult) return;
+      triggerFileDownload(
+        JSON.stringify(reconResult, null, 2),
+        buildExportFilename(`rekonesans-${reconResult.hostname}`, 'json'),
+        'application/json;charset=utf-8;'
+      );
+      return;
+    }
     if (!currentResult || currentResult.contacts.length === 0) return;
     const csv = contactsToCsv(currentResult.contacts);
     triggerFileDownload(
@@ -463,6 +481,67 @@ export default function App() {
       buildExportFilename(currentResult.siteName, 'csv'),
       'text/csv;charset=utf-8;'
     );
+  };
+
+  const handleSelectView = (nextView: ActiveView) => {
+    if (nextView === 'recon' && !reconUrlInput.trim()) {
+      const candidate = urlInput.trim() || currentResult?.finalUrl || currentResult?.targetUrl || '';
+      if (candidate) setReconUrlInput(candidate);
+    }
+    setActiveView(nextView);
+  };
+
+  const handleRunRecon = async (rawTarget: string) => {
+    const target = rawTarget.trim();
+    if (!target) {
+      setReconError('Wpisz adres WWW domeny, którą chcesz sprawdzić.');
+      return;
+    }
+
+    reconAbortRef.current?.abort();
+    const controller = new AbortController();
+    reconAbortRef.current = controller;
+
+    setReconLoading(true);
+    setReconError(null);
+
+    try {
+      const response = await fetch('/api/recon', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          url: target,
+          userAgent: crawlerConfig.customUserAgentEnabled ? crawlerConfig.userAgent : undefined,
+        }),
+      });
+
+      const payload = (await response.json().catch(() => ({}))) as DomainReconResult & {
+        error?: string;
+      };
+
+      if (!response.ok) {
+        setReconError(payload.error || 'Nie udało się przeprowadzić rekonesansu domeny.');
+        return;
+      }
+
+      setReconResult(payload);
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      setReconError('Brak połączenia z serwerem podczas analizy domeny.');
+    } finally {
+      if (reconAbortRef.current === controller) {
+        reconAbortRef.current = null;
+      }
+      setReconLoading(false);
+    }
+  };
+
+  const handleSendToEmailScanner = (targetUrl: string) => {
+    setInputMode('url');
+    setUrlInput(targetUrl);
+    setActiveView('scanner');
+    setErrorMessage(null);
   };
 
   const inspectableTargetUrl = useMemo(() => {
@@ -577,7 +656,7 @@ export default function App() {
     <div className="min-h-screen flex bg-white text-slate-900">
       <Sidebar
         activeView={activeView}
-        onSelectView={setActiveView}
+        onSelectView={handleSelectView}
         history={history}
         activeRecordId={activeRecordId}
         onSelectRecord={handleSelectRecord}
@@ -610,9 +689,13 @@ export default function App() {
               <span className="truncate">
                 {activeView === 'history'
                   ? 'Historia skanowań'
-                  : currentResult
-                    ? formatHost(currentResult.finalUrl || currentResult.siteName)
-                    : 'Skaner strony'}
+                  : activeView === 'recon'
+                    ? reconResult
+                      ? `Rekonesans · ${reconResult.hostname}`
+                      : 'Rekonesans domeny'
+                    : currentResult
+                      ? formatHost(currentResult.finalUrl || currentResult.siteName)
+                      : 'Skaner strony'}
               </span>
             </nav>
           </div>
@@ -621,11 +704,15 @@ export default function App() {
             <button
               type="button"
               onClick={handleTopBarExport}
-              disabled={!currentResult || currentResult.contacts.length === 0}
+              disabled={
+                activeView === 'recon'
+                  ? !reconResult
+                  : !currentResult || currentResult.contacts.length === 0
+              }
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:bg-slate-200 disabled:text-slate-500 transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Eksportuj CSV</span>
+              <span>{activeView === 'recon' ? 'Eksportuj JSON' : 'Eksportuj CSV'}</span>
             </button>
           </div>
         </header>
@@ -638,6 +725,16 @@ export default function App() {
               onDeleteRecord={handleDeleteRecord}
               onClearAll={handleClearHistory}
               onStartNewScan={() => setActiveView('scanner')}
+            />
+          ) : activeView === 'recon' ? (
+            <ReconView
+              urlInput={reconUrlInput}
+              onUrlInputChange={setReconUrlInput}
+              result={reconResult}
+              loading={reconLoading}
+              error={reconError}
+              onRunRecon={(url) => void handleRunRecon(url)}
+              onSendToEmailScanner={handleSendToEmailScanner}
             />
           ) : (
             <>

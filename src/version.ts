@@ -11,9 +11,21 @@ export interface VersionEntry {
   notes: string[];
 }
 
-export const APP_VERSION = '1.0.2';
+export const APP_VERSION = '1.1.0';
 
 export const APP_VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.1.0',
+    date: '2026-12-31',
+    title: 'Moduł pasywnego rekonesansu domeny',
+    notes: [
+      'Dodano osobną zakładkę „Rekonesans domeny” z pełnym raportem pasywnym oraz eksportem do JSON.',
+      'Dane firmowe i metadane: numery telefonów, adresy, godziny otwarcia, NIP, REGON, KRS, VAT-EU, profile społecznościowe, RSS/Atom, OpenGraph/Twitter oraz Schema.org JSON-LD.',
+      'Standardowe pliki publiczne: sprawdzanie i podgląd treści robots.txt, security.txt, sitemap.xml (z listą adresów), humans.txt, ads.txt oraz manifest.json.',
+      'Nagłówki HTTP i stos technologiczny: audyt nagłówków bezpieczeństwa (HSTS, CSP, X-Frame-Options, Referrer-Policy, Permissions-Policy), pasywne wykrywanie CMS/frameworków/CDN/analityki oraz flagi ciasteczek Set-Cookie.',
+      'DNS i SSL/TLS: rekordy A, AAAA, CNAME, MX (z rozpoznaniem dostawcy poczty), NS, TXT, SPF, DMARC, CAA oraz pełny podgląd certyfikatu TLS i listy domen SAN.',
+    ],
+  },
   {
     version: '1.0.2',
     date: '2026-12-31',

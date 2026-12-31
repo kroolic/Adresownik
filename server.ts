@@ -7,6 +7,7 @@ import {
   runWebsiteExtraction,
   sanitizeCrawlerConfig,
 } from './src/server/extractor.ts';
+import { runDomainRecon } from './src/server/recon.ts';
 import { SafeFetchError } from './src/server/safeFetch.ts';
 import { inspectSiteWellKnownFile } from './src/server/siteFiles.ts';
 import type { CrawlerConfig, ExtractionStreamEvent, SiteFileKind } from './src/types.ts';
@@ -261,6 +262,46 @@ async function startServer() {
       }
       res.status(500).json({
         error: 'Nie udało się pobrać zawartości pliku ze wskazanej domeny.',
+      });
+    }
+  });
+
+  app.post('/api/recon', async (req, res) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (isRateLimited(clientIp)) {
+      res.status(429).json({
+        error: 'Zbyt wiele zapytań w krótkim czasie. Odczekaj chwilę i spróbuj ponownie.',
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const rawUrl = typeof body?.url === 'string' ? body.url : '';
+    const userAgent = typeof body?.userAgent === 'string' ? body.userAgent : undefined;
+
+    if (!rawUrl.trim()) {
+      res.status(400).json({ error: 'Wpisz adres WWW strony do rekonesansu.' });
+      return;
+    }
+
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+
+    try {
+      const result = await runDomainRecon(rawUrl, {
+        userAgent,
+        signal: controller.signal,
+      });
+      res.json(result);
+    } catch (err) {
+      if (err instanceof SafeFetchError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({
+        error: 'Wystąpił błąd podczas pasywnego rekonesansu domeny. Spróbuj ponownie.',
       });
     }
   });
