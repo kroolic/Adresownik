@@ -1,0 +1,277 @@
+import { Clock, Globe, Info, Trash2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { SavedScanRecord } from '../types.ts';
+import { formatDateTimePl, formatHost } from '../utils/export.ts';
+import { APP_VERSION, APP_VERSION_HISTORY } from '../version.ts';
+
+export type ActiveView = 'scanner' | 'history';
+
+interface SidebarProps {
+  activeView: ActiveView;
+  onSelectView: (view: ActiveView) => void;
+  history: SavedScanRecord[];
+  activeRecordId: string | null;
+  onSelectRecord: (record: SavedScanRecord) => void;
+  onDeleteRecord: (id: string) => void;
+  mobileOpen: boolean;
+  onCloseMobile: () => void;
+}
+
+export function Sidebar({
+  activeView,
+  onSelectView,
+  history,
+  activeRecordId,
+  onSelectRecord,
+  onDeleteRecord,
+  mobileOpen,
+  onCloseMobile,
+}: SidebarProps) {
+  const [showVersionModal, setShowVersionModal] = useState(false);
+
+  useEffect(() => {
+    if (!showVersionModal) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowVersionModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showVersionModal]);
+
+  const sidebarBody = (
+    <div className="flex h-full flex-col bg-slate-50 border-r border-slate-200">
+      <div className="flex h-16 items-center justify-between px-5 border-b border-slate-200 shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            onSelectView('scanner');
+            onCloseMobile();
+          }}
+          className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 rounded"
+        >
+          Adresownik
+        </button>
+        <button
+          type="button"
+          onClick={onCloseMobile}
+          aria-label="Zamknij panel boczny"
+          className="lg:hidden p-2 text-slate-500 hover:text-slate-900 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <nav aria-label="Nawigacja główna" className="px-3 py-4 space-y-1 border-b border-slate-200">
+        <button
+          type="button"
+          onClick={() => {
+            onSelectView('scanner');
+            onCloseMobile();
+          }}
+          className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+            activeView === 'scanner'
+              ? 'bg-white text-slate-900 border border-slate-200'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 border border-transparent'
+          }`}
+        >
+          <span className="flex items-center gap-2.5 min-w-0">
+            <Globe className="w-4 h-4 shrink-0 text-slate-500" />
+            <span className="truncate">Skaner strony</span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onSelectView('history');
+            onCloseMobile();
+          }}
+          className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+            activeView === 'history'
+              ? 'bg-white text-slate-900 border border-slate-200'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 border border-transparent'
+          }`}
+        >
+          <span className="flex items-center gap-2.5 min-w-0">
+            <Clock className="w-4 h-4 shrink-0 text-slate-500" />
+            <span className="truncate">Historia skanowań</span>
+          </span>
+          <span className="font-mono text-xs tabular-nums text-slate-500">{history.length}</span>
+        </button>
+      </nav>
+
+      <div className="flex-1 overflow-y-auto px-3 py-4">
+        <div className="px-2.5 mb-2.5 flex items-center justify-between">
+          <h2 className="text-xs font-semibold text-slate-500">Ostatnie skanowania</h2>
+        </div>
+
+        {history.length === 0 ? (
+          <p className="px-2.5 text-xs leading-relaxed text-slate-500">
+            Tutaj pojawią się przeskanowane domeny. Możesz do nich wrócić w jednym kliknięciu.
+          </p>
+        ) : (
+          <ul className="space-y-1">
+            {history.slice(0, 12).map((record) => {
+              const isSelected = activeView === 'scanner' && activeRecordId === record.id;
+              const host = record.result.finalUrl
+                ? formatHost(record.result.finalUrl)
+                : record.result.siteName;
+              const count = record.result.contacts.length;
+
+              return (
+                <li key={record.id} className="group relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectRecord(record);
+                      onCloseMobile();
+                    }}
+                    className={`w-full text-left px-2.5 py-2 pr-8 rounded-lg transition-colors border ${
+                      isSelected
+                        ? 'bg-white border-slate-200 text-slate-900'
+                        : 'border-transparent text-slate-700 hover:bg-slate-100/80'
+                    }`}
+                  >
+                    <div className="text-sm font-medium truncate">{host}</div>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500 tabular-nums">
+                      <span>{count} adr.</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="truncate">{formatDateTimePl(record.result.scannedAt)}</span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteRecord(record.id);
+                    }}
+                    aria-label={`Usuń skanowanie ${host}`}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded text-slate-400 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-red-600 hover:bg-slate-100 transition-opacity"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <div className="px-5 py-3.5 border-t border-slate-200 space-y-2 shrink-0">
+        <div className="text-xs text-slate-500">Dane zapisywane lokalnie w przeglądarce</div>
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="font-mono tabular-nums text-slate-600">Wersja {APP_VERSION}</span>
+          <button
+            type="button"
+            onClick={() => setShowVersionModal(true)}
+            className="inline-flex items-center gap-1 text-slate-600 hover:text-blue-700 font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 rounded"
+          >
+            <Info className="w-3.5 h-3.5" />
+            <span>Opis wersji</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      <aside className="hidden lg:block w-[264px] shrink-0 h-screen sticky top-0">
+        {sidebarBody}
+      </aside>
+
+      {mobileOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-900/35"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
+          <aside className="relative z-50 w-[280px] max-w-[85vw] h-full">{sidebarBody}</aside>
+        </div>
+      )}
+
+      {showVersionModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40"
+          onClick={() => setShowVersionModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="version-modal-title"
+        >
+          <div
+            className="w-full max-w-lg max-h-[85vh] flex flex-col bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-slate-200 shrink-0">
+              <div>
+                <h2
+                  id="version-modal-title"
+                  className="font-display text-base font-bold text-slate-900"
+                >
+                  Adresownik{' '}
+                  <span className="font-mono text-sm font-semibold tabular-nums text-blue-700">
+                    v{APP_VERSION}
+                  </span>
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Historia wydań i zasady numeracji wersji
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowVersionModal(false)}
+                aria-label="Zamknij opis wersji"
+                className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed space-y-1">
+                <div className="font-semibold text-slate-900">Zasady numeracji wersji</div>
+                <p>
+                  Aplikacja korzysta z trzyczłonowej numeracji rozpoczynającej się od{' '}
+                  <span className="font-mono tabular-nums font-medium text-slate-900">1.0.0</span>.
+                  Małe aktualizacje i poprawki zwiększają cyfrę po drugiej kropce (np.{' '}
+                  <span className="font-mono tabular-nums">1.0.1</span>), natomiast większe
+                  aktualizacje i nowe moduły zwiększają cyfrę po pierwszej kropce (np.{' '}
+                  <span className="font-mono tabular-nums">1.1.0</span>).
+                </p>
+              </div>
+
+              <div className="space-y-4">
+                {APP_VERSION_HISTORY.map((entry) => (
+                  <article
+                    key={entry.version}
+                    className="border-t border-slate-200 pt-4 first:border-t-0 first:pt-0 space-y-2"
+                  >
+                    <div className="flex items-baseline justify-between gap-3">
+                      <div className="flex items-baseline gap-2.5">
+                        <span className="font-mono text-sm font-semibold tabular-nums text-slate-900">
+                          v{entry.version}
+                        </span>
+                        <h3 className="text-sm font-semibold text-slate-900">{entry.title}</h3>
+                      </div>
+                      <time className="font-mono text-xs tabular-nums text-slate-500 shrink-0">
+                        {entry.date}
+                      </time>
+                    </div>
+                    <ul className="space-y-1.5 text-xs text-slate-600 leading-relaxed list-disc pl-4">
+                      {entry.notes.map((note, idx) => (
+                        <li key={idx}>{note}</li>
+                      ))}
+                    </ul>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

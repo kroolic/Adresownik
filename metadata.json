@@ -1,0 +1,6 @@
+{
+  "name": "Adresownik",
+  "description": "Narzędzie do automatycznego wyciągania adresów e-mail wraz z nazwami adresatów z podanych stron internetowych.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

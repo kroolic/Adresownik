@@ -1,0 +1,1393 @@
+import {
+  AlertCircle,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  ExternalLink,
+  FileCode2,
+  FileText,
+  Globe,
+  Loader2,
+  Menu,
+  Play,
+  RotateCcw,
+  ShieldCheck,
+  SlidersHorizontal,
+  Square,
+} from 'lucide-react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { ContactsTable, ContactsTableSkeleton } from './components/ContactsTable.tsx';
+import {
+  countEnabledCrawlerFeatures,
+  CrawlerSettingsPanel,
+} from './components/CrawlerSettingsPanel.tsx';
+import { HistoryView } from './components/HistoryView.tsx';
+import { type ActiveView, Sidebar } from './components/Sidebar.tsx';
+import { SiteFileModal } from './components/SiteFileModal.tsx';
+import {
+  DEFAULT_CRAWLER_CONFIG,
+  type CrawlerConfig,
+  type ExtractionProgress,
+  type ExtractionResult,
+  type ExtractionStreamEvent,
+  type SavedScanRecord,
+  type SiteFileInspectionResult,
+  type SiteFileKind,
+} from './types.ts';
+import {
+  buildExportFilename,
+  contactsToCsv,
+  formatDuration,
+  formatHost,
+  formatShortPath,
+  isSafeHttpUrl,
+  triggerFileDownload,
+} from './utils/export.ts';
+import {
+  collectDomainCrawlState,
+  loadCrawlerConfig,
+  loadScanHistory,
+  mergeExtractionResults,
+  saveCrawlerConfig,
+  saveScanHistory,
+  updateRecordContacts,
+  upsertScanRecord,
+} from './utils/storage.ts';
+
+type InputMode = 'url' | 'manual';
+
+const SUBPAGE_PRESETS = [30, 50, 100, 200, 500, 1000] as const;
+const MAX_SUBPAGES_LIMIT = 1000;
+
+export default function App() {
+  const [activeView, setActiveView] = useState<ActiveView>('scanner');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [inputMode, setInputMode] = useState<InputMode>('url');
+  const [urlInput, setUrlInput] = useState('');
+  const [crawlSubpages, setCrawlSubpages] = useState(true);
+  const [maxSubpagesInput, setMaxSubpagesInput] = useState('30');
+  const [skipVisited, setSkipVisited] = useState(true);
+  const [crawlerConfig, setCrawlerConfig] = useState<CrawlerConfig>(() => loadCrawlerConfig());
+  const [showCrawlerSettings, setShowCrawlerSettings] = useState(false);
+
+  const handleCrawlerConfigChange = (next: CrawlerConfig) => {
+    setCrawlerConfig(next);
+    saveCrawlerConfig(next);
+  };
+
+  const handleResetCrawlerConfig = () => {
+    const fresh = { ...DEFAULT_CRAWLER_CONFIG };
+    setCrawlerConfig(fresh);
+    saveCrawlerConfig(fresh);
+  };
+
+  const enabledFeatureCount = useMemo(
+    () => countEnabledCrawlerFeatures(crawlerConfig),
+    [crawlerConfig]
+  );
+
+  const [manualText, setManualText] = useState('');
+  const [manualLabel, setManualLabel] = useState('');
+
+  const [isLoading, setIsLoading] = useState(false);
+  const [progress, setProgress] = useState<ExtractionProgress | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [showScannedPages, setShowScannedPages] = useState(false);
+
+  const [history, setHistory] = useState<SavedScanRecord[]>(() => loadScanHistory());
+  const [activeRecordId, setActiveRecordId] = useState<string | null>(null);
+  const [currentResult, setCurrentResult] = useState<ExtractionResult | null>(null);
+
+  const [siteFileModalOpen, setSiteFileModalOpen] = useState(false);
+  const [siteFileKind, setSiteFileKind] = useState<SiteFileKind>('robots');
+  const [siteFileTargetUrl, setSiteFileTargetUrl] = useState('');
+  const [siteFileLoading, setSiteFileLoading] = useState(false);
+  const [siteFileError, setSiteFileError] = useState<string | null>(null);
+  const [siteFileData, setSiteFileData] = useState<SiteFileInspectionResult | null>(null);
+
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const siteFileAbortRef = useRef<AbortController | null>(null);
+  const siteFileCacheRef = useRef<Map<string, SiteFileInspectionResult>>(new Map());
+  const latestPartialRef = useRef<ExtractionResult | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+      siteFileAbortRef.current?.abort();
+    };
+  }, []);
+
+  const parsedSubpages = useMemo(() => {
+    const n = parseInt(maxSubpagesInput, 10);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return Math.min(MAX_SUBPAGES_LIMIT, n);
+  }, [maxSubpagesInput]);
+
+  // Detect whether the typed domain already has previously scanned pages in history
+  const existingDomainState = useMemo(() => {
+    return collectDomainCrawlState(history, urlInput);
+  }, [history, urlInput]);
+
+  const stats = useMemo(() => {
+    if (!currentResult) return null;
+    const total = currentResult.contacts.length;
+    const withName = currentResult.contacts.filter((c) => c.recipientName.trim().length > 0).length;
+    const people = currentResult.contacts.filter((c) => c.category === 'person').length;
+    const departments = currentResult.contacts.filter((c) => c.category === 'department').length;
+    const pendingCount = currentResult.pendingUrls?.length ?? 0;
+    return { total, withName, people, departments, pendingCount };
+  }, [currentResult]);
+
+  const commitFinalResult = (result: ExtractionResult, replaceRecordId?: string | null) => {
+    setHistory((prev) => {
+      const { records, active } = upsertScanRecord(prev, result, replaceRecordId);
+      setActiveRecordId(active.id);
+      return records;
+    });
+    setCurrentResult(result);
+  };
+
+  const executeUrlExtraction = async (
+    targetUrl: string,
+    opts?: {
+      crawl?: boolean;
+      maxSubpages?: number;
+      skipVisitedOverride?: boolean;
+    }
+  ) => {
+    const trimmed = targetUrl.trim();
+    if (!trimmed) {
+      setErrorMessage('Wpisz adres WWW strony, którą chcesz przeskanować.');
+      return;
+    }
+
+    const effectiveCrawl = opts?.crawl !== undefined ? opts.crawl : crawlSubpages;
+    const effectiveMax = effectiveCrawl
+      ? Math.max(
+          0,
+          Math.min(
+            MAX_SUBPAGES_LIMIT,
+            opts?.maxSubpages !== undefined ? opts.maxSubpages : parsedSubpages
+          )
+        )
+      : 0;
+    const effectiveSkipVisited =
+      opts?.skipVisitedOverride !== undefined ? opts.skipVisitedOverride : skipVisited;
+
+    // Gather already-scanned URLs and pending queue for this domain when incremental mode is enabled
+    const domainState = effectiveSkipVisited
+      ? collectDomainCrawlState(history, trimmed)
+      : { baseRecord: null, visitedUrls: [], pendingUrls: [] };
+
+    const baseRecord = domainState.baseRecord;
+    const isResuming = Boolean(effectiveSkipVisited && baseRecord);
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    latestPartialRef.current = isResuming && baseRecord ? baseRecord.result : null;
+
+    setIsLoading(true);
+    setErrorMessage(null);
+    setShowScannedPages(false);
+    setActiveView('scanner');
+    if (isResuming && baseRecord) {
+      setActiveRecordId(baseRecord.id);
+      setCurrentResult(baseRecord.result);
+    } else {
+      setActiveRecordId(null);
+      setCurrentResult(null);
+    }
+
+    setProgress({
+      scannedPages: 0,
+      targetPages: isResuming
+        ? Math.max(1, Math.min(effectiveMax, domainState.pendingUrls.length || effectiveMax))
+        : 1 + effectiveMax,
+      discoveredQueue: domainState.pendingUrls.length,
+      batchIndex: 0,
+      batchSize: 5,
+      emailsFound: isResuming && baseRecord ? baseRecord.result.contacts.length : 0,
+      namedFound:
+        isResuming && baseRecord
+          ? baseRecord.result.contacts.filter((c) => c.recipientName.trim()).length
+          : 0,
+      currentUrls: [trimmed],
+      elapsedMs: 0,
+      phase: isResuming && domainState.pendingUrls.length > 0 ? 'batch' : 'entry',
+    });
+
+    let receivedDone = false;
+
+    const combineWithBase = (incoming: ExtractionResult): ExtractionResult => {
+      if (isResuming && baseRecord) {
+        return mergeExtractionResults(baseRecord.result, incoming);
+      }
+      return incoming;
+    };
+
+    try {
+      const response = await fetch('/api/extract-stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          url: trimmed,
+          crawlSubpages: effectiveCrawl,
+          maxSubpages: effectiveMax,
+          excludeUrls: effectiveSkipVisited ? domainState.visitedUrls : [],
+          seedUrls: effectiveSkipVisited ? domainState.pendingUrls : [],
+          crawlerConfig,
+        }),
+      });
+
+      if (!response.ok) {
+        const errPayload = (await response.json().catch(() => ({}))) as { error?: string };
+        setErrorMessage(errPayload.error || 'Nie udało się przeskanować podanej strony.');
+        return;
+      }
+
+      const reader = response.body?.getReader();
+      if (!reader) {
+        setErrorMessage('Przeglądarka nie obsługuje strumieniowego odczytu wyników.');
+        return;
+      }
+
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          let event: ExtractionStreamEvent;
+          try {
+            event = JSON.parse(line) as ExtractionStreamEvent;
+          } catch {
+            continue;
+          }
+
+          if (event.type === 'progress') {
+            setProgress(event.progress);
+            if (event.partialResult) {
+              const combined = combineWithBase(event.partialResult);
+              latestPartialRef.current = combined;
+              setCurrentResult(combined);
+            }
+          } else if (event.type === 'done') {
+            receivedDone = true;
+            const combined = combineWithBase(event.result);
+            commitFinalResult(combined, isResuming && baseRecord ? baseRecord.id : null);
+          } else if (event.type === 'error') {
+            setErrorMessage(event.error);
+          }
+        }
+      }
+
+      const trailing = buffer.trim();
+      if (trailing && !receivedDone) {
+        try {
+          const event = JSON.parse(trailing) as ExtractionStreamEvent;
+          if (event.type === 'done') {
+            receivedDone = true;
+            const combined = combineWithBase(event.result);
+            commitFinalResult(combined, isResuming && baseRecord ? baseRecord.id : null);
+          } else if (event.type === 'error') {
+            setErrorMessage(event.error);
+          }
+        } catch {
+          // ignore partial trailing fragment
+        }
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        const partial = latestPartialRef.current;
+        if (partial && !receivedDone) {
+          const stoppedResult: ExtractionResult = {
+            ...partial,
+            stoppedEarly: true,
+            warnings: [
+              `Skanowanie zostało zatrzymane przez użytkownika. Zachowano wszystkie zebrane dotąd adresy (${partial.contacts.length}) oraz kolejkę pozostałych podstron.`,
+              ...partial.warnings,
+            ],
+          };
+          commitFinalResult(stoppedResult, isResuming && baseRecord ? baseRecord.id : null);
+        }
+      } else {
+        setErrorMessage(
+          'Brak połączenia z serwerem analizy. Sprawdź połączenie i spróbuj ponownie.'
+        );
+      }
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      setIsLoading(false);
+      setProgress(null);
+    }
+  };
+
+  const handleStopScan = () => {
+    abortControllerRef.current?.abort();
+  };
+
+  const handleUrlSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void executeUrlExtraction(urlInput);
+  };
+
+  const handleContinueNextBatch = () => {
+    if (!currentResult) return;
+    const target = currentResult.finalUrl || currentResult.targetUrl;
+    if (!target) return;
+    setUrlInput(target);
+    setCrawlSubpages(true);
+    setSkipVisited(true);
+    void executeUrlExtraction(target, {
+      crawl: true,
+      maxSubpages: Math.max(1, parsedSubpages || 30),
+      skipVisitedOverride: true,
+    });
+  };
+
+  const handleFreshRescan = () => {
+    const target = urlInput.trim() || currentResult?.finalUrl || currentResult?.targetUrl || '';
+    if (!target) return;
+    setUrlInput(target);
+    void executeUrlExtraction(target, { skipVisitedOverride: false });
+  };
+
+  const handleManualSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!manualText.trim()) {
+      setErrorMessage('Wklej treść strony lub kod HTML, aby wyciągnąć adresy e-mail.');
+      return;
+    }
+
+    setIsLoading(true);
+    setProgress(null);
+    setErrorMessage(null);
+    setShowScannedPages(false);
+    setActiveView('scanner');
+
+    try {
+      const response = await fetch('/api/extract-manual', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          content: manualText,
+          label: manualLabel.trim() || 'Wklejony tekst / HTML',
+        }),
+      });
+
+      const data = (await response.json()) as ExtractionResult & { error?: string };
+      if (!response.ok) {
+        setErrorMessage(data.error || 'Nie udało się przeanalizować wklejonej treści.');
+        return;
+      }
+
+      commitFinalResult(data);
+    } catch {
+      setErrorMessage('Wystąpił błąd podczas analizy wklejonej treści.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleSelectRecord = (record: SavedScanRecord) => {
+    if (isLoading) abortControllerRef.current?.abort();
+    setActiveRecordId(record.id);
+    setCurrentResult(record.result);
+    if (record.result.finalUrl) {
+      setUrlInput(record.result.targetUrl);
+    }
+    setErrorMessage(null);
+    setShowScannedPages(false);
+    setActiveView('scanner');
+  };
+
+  const handleDeleteRecord = (id: string) => {
+    const next = history.filter((item) => item.id !== id);
+    setHistory(next);
+    saveScanHistory(next);
+    if (activeRecordId === id) {
+      setActiveRecordId(null);
+      setCurrentResult(null);
+    }
+  };
+
+  const handleClearHistory = () => {
+    setHistory([]);
+    saveScanHistory([]);
+    setActiveRecordId(null);
+    setCurrentResult(null);
+  };
+
+  const handleUpdateContact = (
+    email: string,
+    updates: { recipientName: string; role: string }
+  ) => {
+    if (!currentResult) return;
+    const updatedContacts = currentResult.contacts.map((c) =>
+      c.email === email
+        ? {
+            ...c,
+            recipientName: updates.recipientName,
+            role: updates.role,
+          }
+        : c
+    );
+    const updatedResult: ExtractionResult = {
+      ...currentResult,
+      contacts: updatedContacts,
+    };
+    setCurrentResult(updatedResult);
+    if (activeRecordId) {
+      setHistory((prev) => updateRecordContacts(prev, activeRecordId, updatedContacts));
+    }
+  };
+
+  const handleTopBarExport = () => {
+    if (!currentResult || currentResult.contacts.length === 0) return;
+    const csv = contactsToCsv(currentResult.contacts);
+    triggerFileDownload(
+      csv,
+      buildExportFilename(currentResult.siteName, 'csv'),
+      'text/csv;charset=utf-8;'
+    );
+  };
+
+  const inspectableTargetUrl = useMemo(() => {
+    const typed = urlInput.trim();
+    if (typed) return typed;
+    return currentResult?.finalUrl || currentResult?.targetUrl || '';
+  }, [urlInput, currentResult]);
+
+  const fetchSiteFile = async (file: SiteFileKind, rawTarget: string, forceRefresh = false) => {
+    const target = rawTarget.trim();
+    if (!target) {
+      setErrorMessage('Wpisz adres WWW strony, aby sprawdzić zawartość robots.txt lub security.txt.');
+      return;
+    }
+
+    setSiteFileModalOpen(true);
+    setSiteFileKind(file);
+    setSiteFileTargetUrl(target);
+    setSiteFileError(null);
+
+    const cacheKey = `${formatHost(target).toLowerCase()}|${file}`;
+    if (!forceRefresh) {
+      const cached = siteFileCacheRef.current.get(cacheKey);
+      if (cached) {
+        setSiteFileData(cached);
+        setSiteFileLoading(false);
+        return;
+      }
+    }
+
+    siteFileAbortRef.current?.abort();
+    const controller = new AbortController();
+    siteFileAbortRef.current = controller;
+
+    setSiteFileLoading(true);
+    setSiteFileData(null);
+
+    try {
+      const response = await fetch('/api/inspect-site-file', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          url: target,
+          file,
+          userAgent: crawlerConfig.customUserAgentEnabled ? crawlerConfig.userAgent : undefined,
+        }),
+      });
+
+      const payload = (await response.json().catch(() => ({}))) as SiteFileInspectionResult & {
+        error?: string;
+      };
+
+      if (!response.ok) {
+        setSiteFileError(payload.error || `Nie udało się pobrać pliku ${file === 'robots' ? 'robots.txt' : 'security.txt'}.`);
+        return;
+      }
+
+      siteFileCacheRef.current.set(cacheKey, payload);
+      setSiteFileData(payload);
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      setSiteFileError('Brak połączenia z serwerem podczas pobierania pliku.');
+    } finally {
+      if (siteFileAbortRef.current === controller) {
+        siteFileAbortRef.current = null;
+      }
+      setSiteFileLoading(false);
+    }
+  };
+
+  const handleOpenSiteFile = (file: SiteFileKind, explicitUrl?: string) => {
+    const target = (explicitUrl ?? inspectableTargetUrl).trim();
+    void fetchSiteFile(file, target, false);
+  };
+
+  const handleSampleTest = () => {
+    const sampleUrl = 'https://www.ietf.org/contact/';
+    setInputMode('url');
+    setUrlInput(sampleUrl);
+    setCrawlSubpages(true);
+    setMaxSubpagesInput('30');
+    void executeUrlExtraction(sampleUrl, { crawl: true, maxSubpages: 30 });
+  };
+
+  const handleCustomSubpageChange = (rawValue: string) => {
+    if (rawValue === '') {
+      setMaxSubpagesInput('');
+      return;
+    }
+    const digitsOnly = rawValue.replace(/[^\d]/g, '');
+    if (!digitsOnly) {
+      setMaxSubpagesInput('');
+      return;
+    }
+    const clamped = Math.min(MAX_SUBPAGES_LIMIT, parseInt(digitsOnly, 10));
+    setMaxSubpagesInput(String(clamped));
+  };
+
+  const progressRatio = useMemo(() => {
+    if (!progress || progress.targetPages <= 0) return 0;
+    return Math.min(1, Math.max(0.03, progress.scannedPages / progress.targetPages));
+  }, [progress]);
+
+  const progressPercent = Math.round(
+    progress && progress.targetPages > 0
+      ? Math.min(100, (progress.scannedPages / progress.targetPages) * 100)
+      : 0
+  );
+
+  return (
+    <div className="min-h-screen flex bg-white text-slate-900">
+      <Sidebar
+        activeView={activeView}
+        onSelectView={setActiveView}
+        history={history}
+        activeRecordId={activeRecordId}
+        onSelectRecord={handleSelectRecord}
+        onDeleteRecord={handleDeleteRecord}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Bar: Breadcrumb + Single Primary Export Action */}
+        <header className="h-16 px-4 sm:px-8 border-b border-slate-200 flex items-center justify-between gap-4 bg-white sticky top-0 z-20">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Otwórz nawigację"
+              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <nav
+              aria-label="Ścieżka nawigacji"
+              className="flex items-center gap-2 text-sm text-slate-500 min-w-0"
+            >
+              <span className="font-medium text-slate-900 whitespace-nowrap shrink-0">
+                Adresownik
+              </span>
+              <span aria-hidden="true">/</span>
+              <span className="truncate">
+                {activeView === 'history'
+                  ? 'Historia skanowań'
+                  : currentResult
+                    ? formatHost(currentResult.finalUrl || currentResult.siteName)
+                    : 'Skaner strony'}
+              </span>
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={handleTopBarExport}
+              disabled={!currentResult || currentResult.contacts.length === 0}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:bg-slate-200 disabled:text-slate-500 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Eksportuj CSV</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 py-8 space-y-8">
+          {activeView === 'history' ? (
+            <HistoryView
+              history={history}
+              onOpenRecord={handleSelectRecord}
+              onDeleteRecord={handleDeleteRecord}
+              onClearAll={handleClearHistory}
+              onStartNewScan={() => setActiveView('scanner')}
+            />
+          ) : (
+            <>
+              {/* Hero & Focal Input Form */}
+              <section className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                  <div className="space-y-1.5 max-w-2xl">
+                    <h1
+                      className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900"
+                      style={{ textWrap: 'balance' }}
+                    >
+                      Wyciągnij adresy e-mail i nazwy adresatów ze strony WWW
+                    </h1>
+                    <p className="text-sm sm:text-[15px] text-slate-600 leading-relaxed">
+                      Podaj adres witryny, a narzędzie odszuka publiczne adresy e-mail i dopasuje do
+                      nich imiona, nazwiska lub nazwy działów. Ponowne skanowanie tej samej domeny
+                      automatycznie pomija już sprawdzone podstrony i pobiera kolejne.
+                    </p>
+                  </div>
+
+                  {/* Workspace Mode Switch */}
+                  <div
+                    role="tablist"
+                    aria-label="Tryb wprowadzania danych"
+                    className="inline-flex items-center p-1 bg-slate-100 rounded-lg self-start shrink-0"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={inputMode === 'url'}
+                      onClick={() => {
+                        setInputMode('url');
+                        setErrorMessage(null);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                        inputMode === 'url'
+                          ? 'bg-white text-slate-900 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Globe className="w-3.5 h-3.5" />
+                      <span>Adres WWW</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={inputMode === 'manual'}
+                      onClick={() => {
+                        setInputMode('manual');
+                        setErrorMessage(null);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                        inputMode === 'manual'
+                          ? 'bg-white text-slate-900 shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Wklej tekst / HTML</span>
+                    </button>
+                  </div>
+                </div>
+
+                {inputMode === 'url' ? (
+                  <form
+                    onSubmit={handleUrlSubmit}
+                    className="p-5 border border-slate-200 rounded-xl bg-slate-50/60 space-y-4"
+                  >
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <label htmlFor="target-url" className="sr-only">
+                        Adres strony internetowej
+                      </label>
+                      <input
+                        id="target-url"
+                        type="text"
+                        inputMode="url"
+                        value={urlInput}
+                        onChange={(e) => setUrlInput(e.target.value)}
+                        placeholder="https://przykladowa-firma.pl/kontakt"
+                        disabled={isLoading}
+                        className="flex-1 min-w-0 px-4 py-3 text-sm sm:text-base font-mono bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-700/15 disabled:bg-slate-100 transition-colors"
+                      />
+                      {isLoading ? (
+                        <button
+                          type="button"
+                          onClick={handleStopScan}
+                          className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <Square className="w-3.5 h-3.5 fill-current" />
+                          <span>Zatrzymaj</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="submit"
+                          className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <span>
+                            {skipVisited && existingDomainState.visitedUrls.length > 0
+                              ? 'Skanuj kolejne adresy'
+                              : 'Wyciągnij adresy'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-3 pt-1 text-xs text-slate-600">
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+                          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={crawlSubpages}
+                              onChange={(e) => setCrawlSubpages(e.target.checked)}
+                              disabled={isLoading}
+                              className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                            />
+                            <span className="font-medium text-slate-700">
+                              Przeszukaj podstrony (partiami po 5)
+                            </span>
+                          </label>
+
+                          {crawlSubpages && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-slate-500">Ilość podstron:</span>
+
+                              <div
+                                role="group"
+                                aria-label="Szybki wybór liczby podstron"
+                                className="inline-flex items-center p-0.5 bg-slate-200/75 rounded-lg"
+                              >
+                                {SUBPAGE_PRESETS.map((preset) => {
+                                  const isActive = parsedSubpages === preset;
+                                  return (
+                                    <button
+                                      key={preset}
+                                      type="button"
+                                      disabled={isLoading}
+                                      onClick={() => setMaxSubpagesInput(String(preset))}
+                                      className={`px-2.5 py-1 text-xs font-mono tabular-nums font-medium rounded-md transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                                        isActive
+                                          ? 'bg-white text-slate-900 shadow-2xs'
+                                          : 'text-slate-600 hover:text-slate-900'
+                                      }`}
+                                    >
+                                      {preset}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <div className="inline-flex items-center gap-1.5">
+                                <label htmlFor="custom-subpages" className="sr-only">
+                                  Wpisz własną liczbę podstron
+                                </label>
+                                <input
+                                  id="custom-subpages"
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={1}
+                                  max={MAX_SUBPAGES_LIMIT}
+                                  value={maxSubpagesInput}
+                                  onChange={(e) => handleCustomSubpageChange(e.target.value)}
+                                  onBlur={() => {
+                                    if (!maxSubpagesInput || parsedSubpages < 1) {
+                                      setMaxSubpagesInput('30');
+                                    }
+                                  }}
+                                  disabled={isLoading}
+                                  placeholder="np. 150"
+                                  className="w-20 px-2.5 py-1 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-700/15 disabled:bg-slate-100"
+                                />
+                                <span className="text-slate-400 whitespace-nowrap">
+                                  maks. {MAX_SUBPAGES_LIMIT}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={handleSampleTest}
+                          disabled={isLoading}
+                          className="text-xs font-medium text-blue-700 hover:text-blue-900 hover:underline whitespace-nowrap shrink-0 self-start lg:self-auto disabled:opacity-50"
+                        >
+                          Przetestuj na przykładowej stronie
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/80">
+                        <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={skipVisited}
+                            onChange={(e) => setSkipVisited(e.target.checked)}
+                            disabled={isLoading}
+                            className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                          />
+                          <span>
+                            Pomijaj już przeskanowane podstrony tej domeny (dobieraj tylko kolejne)
+                          </span>
+                        </label>
+
+                        {existingDomainState.visitedUrls.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 tabular-nums">
+                            <span>
+                              Już sprawdzone:{' '}
+                              <strong className="font-mono font-medium text-slate-900">
+                                {existingDomainState.visitedUrls.length}
+                              </strong>
+                              <span className="mx-1.5 text-slate-300">·</span>
+                              Kolejne w kolejce:{' '}
+                              <strong className="font-mono font-medium text-slate-900">
+                                {existingDomainState.pendingUrls.length}
+                              </strong>
+                            </span>
+                            {!isLoading && (
+                              <button
+                                type="button"
+                                onClick={handleFreshRescan}
+                                className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 underline whitespace-nowrap"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>Skanuj od zera</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setShowCrawlerSettings((v) => !v)}
+                          aria-expanded={showCrawlerSettings}
+                          className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 hover:text-blue-700 transition-colors whitespace-nowrap"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+                          <span>
+                            Ustawienia crawlera ({enabledFeatureCount}/11 aktywne)
+                          </span>
+                          {showCrawlerSettings ? (
+                            <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                          )}
+                        </button>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenSiteFile('robots')}
+                            disabled={!inspectableTargetUrl}
+                            title={
+                              inspectableTargetUrl
+                                ? 'Sprawdź zawartość pliku robots.txt tej domeny'
+                                : 'Wpisz adres WWW, aby podejrzeć robots.txt'
+                            }
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:border-slate-300 hover:text-blue-700 disabled:opacity-45 disabled:hover:text-slate-700 transition-colors whitespace-nowrap shrink-0"
+                          >
+                            <FileCode2 className="w-3.5 h-3.5 text-slate-500" />
+                            <span className="font-mono">robots.txt</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenSiteFile('security')}
+                            disabled={!inspectableTargetUrl}
+                            title={
+                              inspectableTargetUrl
+                                ? 'Sprawdź zawartość pliku security.txt tej domeny'
+                                : 'Wpisz adres WWW, aby podejrzeć security.txt'
+                            }
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:border-slate-300 hover:text-blue-700 disabled:opacity-45 disabled:hover:text-slate-700 transition-colors whitespace-nowrap shrink-0"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5 text-slate-500" />
+                            <span className="font-mono">security.txt</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {showCrawlerSettings && (
+                        <CrawlerSettingsPanel
+                          config={crawlerConfig}
+                          disabled={isLoading}
+                          onChange={handleCrawlerConfigChange}
+                          onReset={handleResetCrawlerConfig}
+                        />
+                      )}
+                    </div>
+                  </form>
+                ) : (
+                  <form
+                    onSubmit={handleManualSubmit}
+                    className="p-5 border border-slate-200 rounded-xl bg-slate-50/60 space-y-4"
+                  >
+                    <div className="space-y-2">
+                      <label
+                        htmlFor="manual-content"
+                        className="block text-xs font-medium text-slate-700"
+                      >
+                        Wklej skopiowany tekst ze strony lub kod źródłowy HTML (przydatne, gdy
+                        strona wymaga logowania lub blokuje automatyczne pobieranie)
+                      </label>
+                      <textarea
+                        id="manual-content"
+                        rows={6}
+                        value={manualText}
+                        onChange={(e) => setManualText(e.target.value)}
+                        placeholder="np. Jan Kowalski – Dyrektor Handlowy, jan.kowalski@firma.pl&#10;lub wklej cały kod HTML strony kontaktowej..."
+                        disabled={isLoading}
+                        className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-700/15"
+                      />
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <input
+                        type="text"
+                        value={manualLabel}
+                        onChange={(e) => setManualLabel(e.target.value)}
+                        placeholder="Nazwa źródła (opcjonalnie, np. Zespół Firma X)"
+                        disabled={isLoading}
+                        className="sm:max-w-xs w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-700"
+                      />
+
+                      <button
+                        type="submit"
+                        disabled={isLoading}
+                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        {isLoading ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Analizowanie...</span>
+                          </>
+                        ) : (
+                          <span>Wyciągnij z wklejonej treści</span>
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {errorMessage && (
+                  <div
+                    role="alert"
+                    className="p-4 border border-red-200 bg-red-50/70 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="flex items-start gap-2.5 text-sm text-red-800">
+                      <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-red-600" />
+                      <span>{errorMessage}</span>
+                    </div>
+                    {inputMode === 'url' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInputMode('manual');
+                          setErrorMessage(null);
+                        }}
+                        className="text-xs font-medium text-red-800 underline hover:text-red-950 whitespace-nowrap shrink-0 self-start sm:self-center"
+                      >
+                        Wklej treść ręcznie
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Live Batch Progress Panel */}
+                {isLoading && progress && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="p-5 border border-slate-200 rounded-xl bg-white space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Loader2 className="w-4 h-4 animate-spin text-blue-700 shrink-0" />
+                        <span className="text-sm font-medium text-slate-900">
+                          {progress.statusNote
+                            ? progress.statusNote
+                            : progress.phase === 'entry'
+                              ? 'Pobieranie strony głównej...'
+                              : progress.batchIndex > 0
+                                ? `Pobieranie partii ${progress.batchIndex} (po ${progress.batchSize} str.)`
+                                : 'Uruchamianie kolejki nieodwiedzonych podstron...'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-4 shrink-0">
+                        <span className="font-mono text-xs tabular-nums text-slate-700">
+                          {progress.scannedPages} / {progress.targetPages} nowych stron ·{' '}
+                          <strong className="font-semibold text-slate-900">
+                            {progressPercent}%
+                          </strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleStopScan}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <Square className="w-3 h-3 fill-current" />
+                          <span>Zatrzymaj i pokaż wyniki</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div
+                      role="progressbar"
+                      aria-valuenow={progressPercent}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label="Postęp skanowania podstron"
+                      className="h-2 w-full bg-slate-100 rounded-full overflow-hidden"
+                    >
+                      <div
+                        className="h-full w-full bg-blue-700 origin-left transition-transform duration-200 ease-out"
+                        style={{ transform: `scaleX(${progressRatio})` }}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 tabular-nums">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>
+                          Nowe w tej turze:{' '}
+                          <strong className="font-mono font-medium text-slate-800">
+                            {progress.emailsFound}
+                          </strong>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          Z nazwą:{' '}
+                          <strong className="font-mono font-medium text-slate-800">
+                            {progress.namedFound}
+                          </strong>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          Pozostało w kolejce:{' '}
+                          <strong className="font-mono font-medium text-slate-800">
+                            {progress.discoveredQueue}
+                          </strong>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          Czas:{' '}
+                          <strong className="font-mono font-medium text-slate-800">
+                            {formatDuration(progress.elapsedMs)}
+                          </strong>
+                        </span>
+                      </div>
+
+                      {progress.currentUrls.length > 0 && (
+                        <div className="font-mono text-[11px] text-slate-400 truncate max-w-md">
+                          {progress.currentUrls
+                            .slice(0, 2)
+                            .map((u) => formatShortPath(u))
+                            .join(', ')}
+                          {progress.currentUrls.length > 2
+                            ? ` (+${progress.currentUrls.length - 2})`
+                            : ''}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              {/* Results / Loading Skeleton / Initial Empty State */}
+              {isLoading && !currentResult ? (
+                <section>
+                  <ContactsTableSkeleton />
+                </section>
+              ) : currentResult && stats ? (
+                <section className="space-y-6">
+                  {/* Flat Metric Strip separated by hairline rules */}
+                  <div className="border-y border-slate-200 py-4 grid grid-cols-2 md:grid-cols-5 gap-6">
+                    <div>
+                      <div className="text-xs text-slate-500">Znalezione adresy</div>
+                      <div className="mt-1 font-display text-2xl font-bold tabular-nums text-slate-900">
+                        {stats.total}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-500">Z nazwą adresata</div>
+                      <div className="mt-1 font-display text-2xl font-bold tabular-nums text-slate-900">
+                        {stats.withName}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-500">Osoby / Działy</div>
+                      <div className="mt-1 font-display text-2xl font-bold tabular-nums text-slate-900">
+                        {stats.people}{' '}
+                        <span className="text-slate-300 font-normal">/</span>{' '}
+                        <span className="text-slate-600">{stats.departments}</span>
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-500">Przeskanowane strony</div>
+                      <button
+                        type="button"
+                        onClick={() => setShowScannedPages((v) => !v)}
+                        className="mt-1 inline-flex items-center gap-1.5 font-display text-2xl font-bold tabular-nums text-slate-900 hover:text-blue-700 transition-colors"
+                      >
+                        <span>{currentResult.pagesScanned.length}</span>
+                        {showScannedPages ? (
+                          <ChevronUp className="w-4 h-4 text-slate-400" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-slate-400" />
+                        )}
+                      </button>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-500">Kolejne w kolejce</div>
+                      <div className="mt-1 font-mono text-xl font-medium tabular-nums text-slate-800 leading-8">
+                        {stats.pendingCount}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Real crawl diagnostics strip (unboxed quiet metadata) */}
+                  {currentResult.diagnostics && (
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 tabular-nums">
+                      {currentResult.diagnostics.robotsChecked && (
+                        <span>
+                          robots.txt:{' '}
+                          <span className="text-slate-700">
+                            {currentResult.diagnostics.robotsFound ? 'aktywne reguły' : 'brak pliku'}
+                          </span>
+                          {currentResult.diagnostics.robotsCrawlDelayMs !== null &&
+                            ` (Crawl-delay: ${Math.round(currentResult.diagnostics.robotsCrawlDelayMs / 1000)} s)`}
+                          {currentResult.diagnostics.robotsBlockedCount > 0 &&
+                            ` · pominięto ${currentResult.diagnostics.robotsBlockedCount} ścieżek`}
+                        </span>
+                      )}
+                      {currentResult.diagnostics.apiEndpointsChecked > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            API / security.txt:{' '}
+                            <span className="text-slate-700">
+                              sprawdzono {currentResult.diagnostics.apiEndpointsChecked}
+                              {currentResult.diagnostics.apiEmailsFound > 0
+                                ? ` (+${currentResult.diagnostics.apiEmailsFound} adr.)`
+                                : ''}
+                            </span>
+                          </span>
+                        </>
+                      )}
+                      {currentResult.diagnostics.retriesPerformed > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            Ponowienia 429/503:{' '}
+                            <span className="text-slate-700">
+                              {currentResult.diagnostics.retriesPerformed}
+                            </span>
+                          </span>
+                        </>
+                      )}
+                      {currentResult.diagnostics.cookiesStored > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            Ciasteczka sesji:{' '}
+                            <span className="text-slate-700">
+                              {currentResult.diagnostics.cookiesStored}
+                            </span>
+                          </span>
+                        </>
+                      )}
+                      {currentResult.diagnostics.circuitBreakerTripped && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-amber-700 font-medium">
+                            Wyłącznik (Circuit Breaker) aktywowany
+                          </span>
+                        </>
+                      )}
+                      {currentResult.finalUrl && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenSiteFile('robots', currentResult.finalUrl)}
+                            className="inline-flex items-center gap-1 font-medium text-blue-700 hover:text-blue-900 hover:underline whitespace-nowrap"
+                          >
+                            <span>Pokaż robots.txt</span>
+                          </button>
+                          <span aria-hidden="true">·</span>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenSiteFile('security', currentResult.finalUrl)}
+                            className="inline-flex items-center gap-1 font-medium text-blue-700 hover:text-blue-900 hover:underline whitespace-nowrap"
+                          >
+                            <span>Pokaż security.txt</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Continuation action bar when unvisited subpages remain in queue */}
+                  {!isLoading && currentResult.finalUrl && stats.pendingCount > 0 && (
+                    <div className="px-4 py-3 border border-slate-200 rounded-lg bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <p className="text-xs text-slate-700">
+                        Wykryto jeszcze{' '}
+                        <strong className="font-mono tabular-nums text-slate-900">
+                          {stats.pendingCount}
+                        </strong>{' '}
+                        nieodwiedzonych podstron w tej domenie. Kolejne skanowanie pominie{' '}
+                        <span className="font-mono tabular-nums">
+                          {currentResult.pagesScanned.length}
+                        </span>{' '}
+                        już sprawdzonych i dopisze nowe adresy do tej listy.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleContinueNextBatch}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>
+                          Skanuj kolejne ({Math.min(parsedSubpages || 30, stats.pendingCount)})
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Optional expandable list of scanned pages */}
+                  {showScannedPages && (
+                    <div className="border border-slate-200 rounded-lg bg-slate-50/50 p-4 space-y-2">
+                      <div className="text-xs font-semibold text-slate-700">
+                        Przeskanowane adresy ({currentResult.pagesScanned.length})
+                      </div>
+                      <ul className="divide-y divide-slate-200/70 text-xs max-h-72 overflow-y-auto pr-1">
+                        {currentResult.pagesScanned.map((page, idx) => (
+                          <li
+                            key={`${page.url}-${idx}`}
+                            className="py-2 flex items-center justify-between gap-4"
+                          >
+                            <div className="min-w-0 flex items-center gap-2">
+                              {isSafeHttpUrl(page.url) ? (
+                                <a
+                                  href={page.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="font-mono text-slate-700 hover:text-blue-700 hover:underline truncate inline-flex items-center gap-1"
+                                >
+                                  <span className="truncate">{formatShortPath(page.url)}</span>
+                                  <ExternalLink className="w-3 h-3 shrink-0 text-slate-400" />
+                                </a>
+                              ) : (
+                                <span className="text-slate-700">{page.title}</span>
+                              )}
+                              {page.status === 'error' && page.errorMessage && (
+                                <span className="text-red-700 truncate">
+                                  ({page.errorMessage})
+                                </span>
+                              )}
+                            </div>
+                            <span className="font-mono tabular-nums text-slate-500 whitespace-nowrap shrink-0">
+                              {page.status === 'ok' ? `${page.emailsFound} adr.` : 'Błąd'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Warnings (e.g. stopped early or 0 emails found) */}
+                  {!isLoading && currentResult.warnings.length > 0 && (
+                    <div className="p-4 border border-amber-200 bg-amber-50/70 rounded-lg space-y-2">
+                      {currentResult.warnings.map((w, i) => (
+                        <p key={i} className="text-sm text-amber-900">
+                          {w}
+                        </p>
+                      ))}
+                      {currentResult.contacts.length === 0 && (
+                        <p className="text-xs text-amber-800">
+                          Wskazówka: jeśli kontakty pojawiają się dopiero po załadowaniu w
+                          przeglądarce, skopiuj tekst z zakładki Kontakt i użyj opcji „Wklej tekst /
+                          HTML”.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {currentResult.contacts.length > 0 && (
+                    <ContactsTable
+                      contacts={currentResult.contacts}
+                      siteName={currentResult.siteName}
+                      onUpdateContact={handleUpdateContact}
+                    />
+                  )}
+                </section>
+              ) : (
+                /* Clean Initial Empty State */
+                <section className="pt-2">
+                  <div className="border-t border-slate-200 pt-8 grid grid-cols-1 md:grid-cols-3 gap-8">
+                    <div className="space-y-1.5">
+                      <h2 className="font-display text-sm font-semibold text-slate-900">
+                        01. Dopasowanie adresatów
+                      </h2>
+                      <p className="text-sm text-slate-600 leading-relaxed">
+                        Odczytuje imiona, nazwiska i stanowiska z kart zespołu, tabel, nagłówków
+                        obok linków <span className="font-mono text-xs">mailto:</span> oraz danych
+                        strukturalnych Schema.org.
+                      </p>
+                    </div>
+                    <div className="space-y-1.5">
+                      <h2 className="font-display text-sm font-semibold text-slate-900">
+                        02. Przyrostowe skanowanie do 1000 stron
+                      </h2>
+                      <p className="text-sm text-slate-600 leading-relaxed">
+                        Pobiera podstrony partiami po 5 z paskiem postępu i zapamiętuje odwiedzone
+                        adresy — kolejne uruchomienie tej samej domeny sprawdza tylko nowe
+                        podstrony.
+                      </p>
+                    </div>
+                    <div className="space-y-1.5">
+                      <h2 className="font-display text-sm font-semibold text-slate-900">
+                        03. Edycja i eksport
+                      </h2>
+                      <p className="text-sm text-slate-600 leading-relaxed">
+                        Umożliwia filtrowanie osób i działów, szybkie poprawki nazw w tabeli oraz
+                        eksport gotowej listy do plików CSV (kompatybilnych z Excel) i JSON.
+                      </p>
+                    </div>
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      <SiteFileModal
+        open={siteFileModalOpen}
+        activeFile={siteFileKind}
+        targetUrl={siteFileTargetUrl}
+        loading={siteFileLoading}
+        error={siteFileError}
+        data={siteFileData}
+        onSelectFile={(nextFile) => void fetchSiteFile(nextFile, siteFileTargetUrl, false)}
+        onRefresh={() => void fetchSiteFile(siteFileKind, siteFileTargetUrl, true)}
+        onClose={() => {
+          siteFileAbortRef.current?.abort();
+          setSiteFileModalOpen(false);
+        }}
+      />
+    </div>
+  );
+}
