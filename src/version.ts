@@ -11,9 +11,18 @@ export interface VersionEntry {
   notes: string[];
 }
 
-export const APP_VERSION = '1.5.0';
+export const APP_VERSION = '1.5.1';
 
 export const APP_VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.5.1',
+    date: '2026-12-31',
+    title: 'Opisy znaczenia danych dla każdego punktu raportu i w eksporcie PDF',
+    notes: [
+      'Dodano przejrzyste opisy po polsku wyjaśniające co to za dane i co oznaczają przy każdej sekcji i podpunkcie raportu rekonesansu (dane firmowe, rejestry, pliki publiczne, HTTP, DNS, TLS, RDAP, IP/ASN, subdomeny CT, e-mail/DKIM/MTA-STS, SaaS/SPF/ID analityczne/Favicon, metadane PDF, DNSBL i GLEIF LEI).',
+      'Te same spójne opisy zostały wbudowane bezpośrednio w generowany raport PDF w formie wyraźnych bloków objaśniających z zachowaniem składu bez pustych stron.',
+    ],
+  },
   {
     version: '1.5.0',
     date: '2026-12-31',

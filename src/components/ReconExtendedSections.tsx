@@ -13,6 +13,7 @@ import {
 import { useMemo, useState } from 'react';
 import type { DomainReconResult } from '../types.ts';
 import { isSafeHttpUrl } from '../utils/export.ts';
+import { RECON_DESCRIPTIONS } from '../utils/reconDescriptions.ts';
 
 interface ReconExtendedProps {
   result: DomainReconResult;
@@ -74,23 +75,31 @@ export function ReconExtendedSections({
               </h2>
             </div>
             <span className="text-xs text-slate-500">
-              Weryfikacja automatyczna na podstawie wykrytych NIP / KRS / VAT-EU
+              Weryfikacja automatyczna na podstawie wykrytych NIP / REGON / KRS / VAT-EU
             </span>
           </div>
+          <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+            {RECON_DESCRIPTIONS.registriesSection}
+          </p>
 
           <div className="p-5 space-y-5 text-xs">
             {!result.registries.checked ? (
               <p className="text-slate-600">
                 {result.registries.notes[0] ||
-                  'Nie wykryto identyfikatorów NIP, KRS ani VAT-EU do sprawdzenia w rejestrach.'}
+                  'Nie wykryto identyfikatorów NIP, REGON, KRS ani VAT-EU do sprawdzenia w rejestrach.'}
               </p>
             ) : (
               <>
                 {result.registries.vatList.length > 0 && (
                   <div className="space-y-2.5">
-                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                      Biała Lista VAT (Ministerstwo Finansów)
-                    </h3>
+                    <div className="space-y-1">
+                      <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                        Biała Lista VAT (Ministerstwo Finansów)
+                      </h3>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.vatWhitelist}
+                      </p>
+                    </div>
                     <div className="space-y-3">
                       {result.registries.vatList.map((v) => (
                         <div
@@ -169,9 +178,14 @@ export function ReconExtendedSections({
 
                 {result.registries.krsList.length > 0 && (
                   <div className="space-y-2.5">
-                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                      Krajowy Rejestr Sądowy (API Ministerstwa Sprawiedliwości)
-                    </h3>
+                    <div className="space-y-1">
+                      <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                        Krajowy Rejestr Sądowy (API Ministerstwa Sprawiedliwości)
+                      </h3>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.krsRegistry}
+                      </p>
+                    </div>
                     <div className="space-y-3">
                       {result.registries.krsList.map((k) => (
                         <div
@@ -243,9 +257,14 @@ export function ReconExtendedSections({
 
                 {result.registries.viesList.length > 0 && (
                   <div className="space-y-2.5">
-                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                      VIES — Weryfikacja VAT-EU (Komisja Europejska)
-                    </h3>
+                    <div className="space-y-1">
+                      <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                        VIES — Weryfikacja VAT-EU (Komisja Europejska)
+                      </h3>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.viesRegistry}
+                      </p>
+                    </div>
                     <div className="space-y-2">
                       {result.registries.viesList.map((v) => (
                         <div
@@ -324,6 +343,9 @@ export function ReconExtendedSections({
                   </a>
                 )}
               </div>
+              <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+                {showWayback ? RECON_DESCRIPTIONS.waybackSection : RECON_DESCRIPTIONS.mobileAndBimi}
+              </p>
 
               <div className="p-5 space-y-3 text-xs">
                 {showWayback && (
@@ -390,9 +412,14 @@ export function ReconExtendedSections({
                       showWayback ? 'pt-3 border-t border-slate-200 space-y-3' : 'space-y-3'
                     }
                   >
-                    <div className="flex items-center gap-1.5 font-semibold text-slate-500 uppercase tracking-wider text-[11px]">
-                      <Smartphone className="w-3.5 h-3.5" />
-                      <span>Powiązane aplikacje mobilne i BIMI</span>
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5 font-semibold text-slate-500 uppercase tracking-wider text-[11px]">
+                        <Smartphone className="w-3.5 h-3.5" />
+                        <span>Powiązane aplikacje mobilne i BIMI</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.mobileAndBimi}
+                      </p>
                     </div>
 
                     <dl className="space-y-2">
@@ -456,6 +483,9 @@ export function ReconExtendedSections({
                 </h2>
               </div>
             </div>
+            <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+              {RECON_DESCRIPTIONS.thirdPartyDomains}
+            </p>
 
             <div className="p-5 text-xs">
               {result.ecosystem.thirdPartyDomains.length === 0 ? (
@@ -515,6 +545,9 @@ export function ReconExtendedSections({
               </div>
               <span className="font-mono text-xs text-slate-500">{result.apexDomain}</span>
             </div>
+            <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+              {RECON_DESCRIPTIONS.rdapSection}
+            </p>
 
             <div className="p-5 text-xs space-y-3">
               {!result.rdapDomain.available ? (
@@ -597,6 +630,9 @@ export function ReconExtendedSections({
               </div>
               <span className="font-mono text-xs text-slate-500">{result.network.primaryIp}</span>
             </div>
+            <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+              {RECON_DESCRIPTIONS.networkSection}
+            </p>
 
             <div className="p-5 text-xs">
               <dl className="divide-y divide-slate-100">
@@ -714,6 +750,9 @@ export function ReconExtendedSections({
               )}
             </div>
           </div>
+          <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+            {RECON_DESCRIPTIONS.ctSubdomainsSection}
+          </p>
 
           <div className="p-5 space-y-4 text-xs">
             {!result.ctSubdomains.available ? (

@@ -41,6 +41,7 @@ import {
   isSafeHttpUrl,
   triggerFileDownload,
 } from '../utils/export.ts';
+import { RECON_DESCRIPTIONS } from '../utils/reconDescriptions.ts';
 import {
   countEnabledCrawlerFeatures,
   CrawlerSettingsPanel,
@@ -1288,14 +1289,22 @@ export function ReconView({
                   </button>
                 )}
               </div>
+              <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+                {RECON_DESCRIPTIONS.businessSection}
+              </p>
 
               <div className="p-5 space-y-6">
                 {/* Identifiers + Phones + Addresses */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   <div className="space-y-2.5">
-                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Identyfikatory firmowe
-                    </h3>
+                    <div className="space-y-1">
+                      <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                        Identyfikatory firmowe
+                      </h3>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.identifiers}
+                      </p>
+                    </div>
                     {summaryStats.idCount === 0 ? (
                       <p className="text-xs text-slate-500">
                         Nie wykryto numerów NIP, REGON, KRS ani VAT-EU na badanych stronach.
@@ -1392,9 +1401,14 @@ export function ReconView({
                   </div>
 
                   <div className="space-y-2.5">
-                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Numery telefonów
-                    </h3>
+                    <div className="space-y-1">
+                      <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                        Numery telefonów
+                      </h3>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.phones}
+                      </p>
+                    </div>
                     {result.business.phones.length === 0 ? (
                       <p className="text-xs text-slate-500">Brak wykrytych numerów telefonów.</p>
                     ) : (
@@ -1421,9 +1435,14 @@ export function ReconView({
                   </div>
 
                   <div className="space-y-2.5">
-                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Adresy i godziny otwarcia
-                    </h3>
+                    <div className="space-y-1">
+                      <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                        Adresy i godziny otwarcia
+                      </h3>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.addresses}
+                      </p>
+                    </div>
                     {result.business.addresses.length === 0 &&
                     result.business.openingHours.length === 0 ? (
                       <p className="text-xs text-slate-500">
@@ -1448,9 +1467,14 @@ export function ReconView({
                 {/* Social profiles & RSS/Atom feeds */}
                 <div className="pt-5 border-t border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="space-y-2.5">
-                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Profile społecznościowe ({result.business.socialLinks.length})
-                    </h3>
+                    <div className="space-y-1">
+                      <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                        Profile społecznościowe ({result.business.socialLinks.length})
+                      </h3>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.socialLinks}
+                      </p>
+                    </div>
                     {result.business.socialLinks.length === 0 ? (
                       <p className="text-xs text-slate-500">Nie wykryto linków do mediów społecznościowych.</p>
                     ) : (
@@ -1480,9 +1504,14 @@ export function ReconView({
                   </div>
 
                   <div className="space-y-2.5">
-                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Kanały RSS / Atom ({result.business.feeds.length})
-                    </h3>
+                    <div className="space-y-1">
+                      <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                        Kanały RSS / Atom ({result.business.feeds.length})
+                      </h3>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.feeds}
+                      </p>
+                    </div>
                     {result.business.feeds.length === 0 ? (
                       <p className="text-xs text-slate-500">Brak zadeklarowanych kanałów RSS/Atom.</p>
                     ) : (
@@ -1513,9 +1542,14 @@ export function ReconView({
                 {/* Meta / OpenGraph / Twitter & Schema.org JSON-LD */}
                 <div className="pt-5 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-2 gap-6">
                   <div className="space-y-2.5">
-                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Metatagi, OpenGraph i Twitter
-                    </h3>
+                    <div className="space-y-1">
+                      <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                        Metatagi, OpenGraph i Twitter
+                      </h3>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.metaTags}
+                      </p>
+                    </div>
                     <dl className="divide-y divide-slate-100 text-xs">
                       {(
                         [
@@ -1543,9 +1577,14 @@ export function ReconView({
                   </div>
 
                   <div className="space-y-2.5">
-                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Dane strukturalne Schema.org / JSON-LD ({result.business.schemaEntities.length})
-                    </h3>
+                    <div className="space-y-1">
+                      <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                        Dane strukturalne Schema.org / JSON-LD ({result.business.schemaEntities.length})
+                      </h3>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.schemaOrg}
+                      </p>
+                    </div>
                     {result.business.schemaEntities.length === 0 ? (
                       <p className="text-xs text-slate-500">
                         Nie znaleziono bloków JSON-LD na stronie głównej.
@@ -1584,6 +1623,9 @@ export function ReconView({
                   2. Standardowe pliki publiczne domeny
                 </h2>
               </div>
+              <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+                {RECON_DESCRIPTIONS.publicFilesSection}
+              </p>
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
@@ -1591,17 +1633,17 @@ export function ReconView({
                     <tr>
                       <th className="py-2.5 px-5 font-medium">Plik</th>
                       <th className="py-2.5 px-4 font-medium">Status</th>
-                      <th className="py-2.5 px-4 font-medium">Podsumowanie</th>
+                      <th className="py-2.5 px-4 font-medium">Podsumowanie i znaczenie</th>
                       <th className="py-2.5 px-5 font-medium text-right">Zawartość</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/80">
                     {result.publicFiles.map((file) => (
                       <tr key={file.id} className="hover:bg-slate-50/60">
-                        <td className="py-3 px-5 font-mono font-medium text-slate-900 whitespace-nowrap">
+                        <td className="py-3 px-5 font-mono font-medium text-slate-900 whitespace-nowrap align-top">
                           {file.name}
                         </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
+                        <td className="py-3 px-4 whitespace-nowrap align-top">
                           {file.found ? (
                             <span className="font-medium text-emerald-700">
                               Znaleziono{file.statusCode ? ` (${file.statusCode})` : ''}
@@ -1612,8 +1654,13 @@ export function ReconView({
                             </span>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-slate-600">
+                        <td className="py-3 px-4 text-slate-600 space-y-1">
                           <div>{file.summary}</div>
+                          {RECON_DESCRIPTIONS.publicFileHints[file.id] && (
+                            <div className="text-[11px] text-slate-500 leading-relaxed">
+                              {RECON_DESCRIPTIONS.publicFileHints[file.id]}
+                            </div>
+                          )}
                           {file.found && isSafeHttpUrl(file.url) && (
                             <a
                               href={file.url}
@@ -1658,13 +1705,21 @@ export function ReconView({
                   3. Nagłówki HTTP, bezpieczeństwo, stos technologiczny i ciasteczka
                 </h2>
               </div>
+              <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+                {RECON_DESCRIPTIONS.httpSection}
+              </p>
 
               <div className="p-5 space-y-6">
                 {/* Detected Technologies */}
                 <div className="space-y-3">
-                  <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                    Rozpoznany stos technologiczny ({result.httpAndTech.technologies.length})
-                  </h3>
+                  <div className="space-y-1">
+                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                      Rozpoznany stos technologiczny ({result.httpAndTech.technologies.length})
+                    </h3>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      {RECON_DESCRIPTIONS.technologies}
+                    </p>
+                  </div>
                   {result.httpAndTech.technologies.length === 0 ? (
                     <p className="text-xs text-slate-500">
                       Nie rozpoznano jednoznacznych sygnatur CMS ani frameworków w nagłówkach i HTML.
@@ -1693,13 +1748,18 @@ export function ReconView({
 
                 {/* Security Headers Table */}
                 <div className="pt-5 border-t border-slate-200 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Nagłówki bezpieczeństwa HTTP
-                    </h3>
-                    <span className="text-xs font-mono tabular-nums text-slate-600">
-                      Obecne: {summaryStats.presentSecHeaders}/{summaryStats.totalSecHeaders}
-                    </span>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                        Nagłówki bezpieczeństwa HTTP
+                      </h3>
+                      <span className="text-xs font-mono tabular-nums text-slate-600">
+                        Obecne: {summaryStats.presentSecHeaders}/{summaryStats.totalSecHeaders}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      {RECON_DESCRIPTIONS.securityHeaders}
+                    </p>
                   </div>
                   <div className="overflow-x-auto border border-slate-200 rounded-lg">
                     <table className="w-full text-left border-collapse text-xs">
@@ -1741,9 +1801,14 @@ export function ReconView({
                 {/* Server Headers + Redirect Chain */}
                 <div className="pt-5 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-2 gap-6">
                   <div className="space-y-2.5">
-                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Nagłówki serwera i odpowiedzi
-                    </h3>
+                    <div className="space-y-1">
+                      <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                        Nagłówki serwera i odpowiedzi
+                      </h3>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.serverHeaders}
+                      </p>
+                    </div>
                     {result.httpAndTech.serverHeaders.length === 0 ? (
                       <p className="text-xs text-slate-500">Brak dodatkowych nagłówków serwera.</p>
                     ) : (
@@ -1761,9 +1826,14 @@ export function ReconView({
                   </div>
 
                   <div className="space-y-2.5">
-                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Łańcuch przekierowań ({result.httpAndTech.redirectChain.length})
-                    </h3>
+                    <div className="space-y-1">
+                      <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                        Łańcuch przekierowań ({result.httpAndTech.redirectChain.length})
+                      </h3>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.redirectChain}
+                      </p>
+                    </div>
                     {result.httpAndTech.redirectChain.length === 0 ? (
                       <p className="text-xs text-slate-500">
                         Bezpośrednia odpowiedź bez przekierowań (HTTP {result.httpAndTech.statusCode}).
@@ -1786,9 +1856,14 @@ export function ReconView({
 
                 {/* Cookies Analysis */}
                 <div className="pt-5 border-t border-slate-200 space-y-3">
-                  <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                    Analiza ciasteczek (Set-Cookie: {result.httpAndTech.cookies.length})
-                  </h3>
+                  <div className="space-y-1">
+                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                      Analiza ciasteczek (Set-Cookie: {result.httpAndTech.cookies.length})
+                    </h3>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      {RECON_DESCRIPTIONS.cookies}
+                    </p>
+                  </div>
                   {result.httpAndTech.cookies.length === 0 ? (
                     <p className="text-xs text-slate-500">
                       Serwer nie wysłał nagłówków Set-Cookie przy pierwszym żądaniu GET.
@@ -1855,8 +1930,14 @@ export function ReconView({
                   </div>
                   <span className="font-mono text-xs text-slate-500">{result.dns.queriedHost}</span>
                 </div>
+                <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+                  {RECON_DESCRIPTIONS.dnsSection}
+                </p>
 
                 <div className="p-5 space-y-5 text-xs">
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {RECON_DESCRIPTIONS.dnsIpAndNs}
+                  </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
                       <div className="font-semibold text-slate-500 uppercase tracking-wider text-[11px]">
@@ -1913,6 +1994,9 @@ export function ReconView({
                         </span>
                       )}
                     </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      {RECON_DESCRIPTIONS.dnsMx}
+                    </p>
                     {result.dns.mx.length === 0 ? (
                       <div className="text-slate-500">Brak rekordów MX.</div>
                     ) : (
@@ -1929,8 +2013,13 @@ export function ReconView({
 
                   {/* SPF & DMARC */}
                   <div className="pt-4 border-t border-slate-200 space-y-3">
-                    <div className="font-semibold text-slate-500 uppercase tracking-wider text-[11px]">
-                      Uwierzytelnianie poczty (SPF / DMARC)
+                    <div className="space-y-1">
+                      <div className="font-semibold text-slate-500 uppercase tracking-wider text-[11px]">
+                        Uwierzytelnianie poczty (SPF / DMARC)
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.dnsSpfDmarc}
+                      </p>
                     </div>
                     <div className="space-y-1">
                       <div className="flex items-center justify-between">
@@ -1976,6 +2065,9 @@ export function ReconView({
                   {/* CAA & TXT verification */}
                   {(result.dns.caa.length > 0 || result.dns.txt.length > 0) && (
                     <div className="pt-4 border-t border-slate-200 space-y-3">
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        {RECON_DESCRIPTIONS.dnsCaaTxt}
+                      </p>
                       {result.dns.caa.length > 0 && (
                         <div className="space-y-1">
                           <div className="font-semibold text-slate-500 uppercase tracking-wider text-[11px]">
@@ -2045,6 +2137,9 @@ export function ReconView({
                     </span>
                   )}
                 </div>
+                <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+                  {RECON_DESCRIPTIONS.tlsSection}
+                </p>
 
                 <div className="p-5 space-y-5 text-xs">
                   {!result.tls.available ? (
@@ -2116,19 +2211,24 @@ export function ReconView({
 
                       {/* SAN Domains List */}
                       <div className="pt-4 border-t border-slate-200 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-500 uppercase tracking-wider text-[11px]">
-                            Domeny w certyfikacie (SAN: {result.tls.sanTotalCount})
-                          </span>
-                          {result.tls.san.length > 12 && (
-                            <button
-                              type="button"
-                              onClick={() => setShowAllSan((v) => !v)}
-                              className="text-blue-700 hover:underline font-medium"
-                            >
-                              {showAllSan ? 'Zwiń listę' : `Pokaż wszystkie (${result.tls.san.length})`}
-                            </button>
-                          )}
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-500 uppercase tracking-wider text-[11px]">
+                              Domeny w certyfikacie (SAN: {result.tls.sanTotalCount})
+                            </span>
+                            {result.tls.san.length > 12 && (
+                              <button
+                                type="button"
+                                onClick={() => setShowAllSan((v) => !v)}
+                                className="text-blue-700 hover:underline font-medium"
+                              >
+                                {showAllSan ? 'Zwiń listę' : `Pokaż wszystkie (${result.tls.san.length})`}
+                              </button>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500 leading-relaxed">
+                            {RECON_DESCRIPTIONS.tlsSan}
+                          </p>
                         </div>
 
                         {result.tls.san.length === 0 ? (

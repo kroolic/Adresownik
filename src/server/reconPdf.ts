@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import PDFDocument from 'pdfkit';
 import type { DomainReconResult } from '../types.ts';
+import { RECON_DESCRIPTIONS } from '../utils/reconDescriptions.ts';
 
 const SANS_REGULAR_CANDIDATES = [
   '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
@@ -223,13 +224,17 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
       doc.page.margins.bottom = prevBottom;
     };
 
-    const drawSectionHeader = (num: string, title: string) => {
+    const drawSectionHeader = (num: string, title: string, description?: string) => {
       kvStripeIndex = 0;
-      // Keep section header together with at least ~52pt of following content
-      ensureSpace(78);
+      const cleanDesc = description ? safeStr(description, 420) : '';
+      const barH = 24;
+      const descTextH = cleanDesc ? measureH(cleanDesc, FONT_SANS, 7.6, pageWidth - 18) : 0;
+      const descBoxH = cleanDesc ? descTextH + 10 : 0;
+
+      // Keep section header + description box together with at least ~46pt of following content
+      ensureSpace(barH + descBoxH + 54);
       if (cursorY > MARGIN_TOP + 6) cursorY += 10;
 
-      const barH = 24;
       doc.roundedRect(leftX, cursorY, pageWidth, barH, 3).fill(C.slate100);
       doc.rect(leftX, cursorY, 3.5, barH).fill(C.blue);
 
@@ -247,12 +252,26 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
         width: pageWidth - 38,
       });
 
-      cursorY += barH + 8;
+      cursorY += barH + (cleanDesc ? 4 : 8);
+
+      if (cleanDesc) {
+        doc.roundedRect(leftX, cursorY, pageWidth, descBoxH, 2.5).fill(C.blueSoft);
+        doc.rect(leftX, cursorY, 2, descBoxH).fill(C.blue);
+        drawTextAt(cleanDesc, leftX + 9, cursorY + 5, {
+          font: FONT_SANS,
+          size: 7.6,
+          color: C.slate700,
+          width: pageWidth - 18,
+        });
+        cursorY += descBoxH + 6;
+      }
     };
 
-    const drawSubHeading = (title: string) => {
+    const drawSubHeading = (title: string, description?: string) => {
       kvStripeIndex = 0;
-      ensureSpace(44);
+      const cleanDesc = description ? safeStr(description, 360) : '';
+      const descH = cleanDesc ? measureH(cleanDesc, FONT_SANS, 7.5, pageWidth - 6) + 5 : 0;
+      ensureSpace(40 + descH);
       if (cursorY > MARGIN_TOP + 6) cursorY += 4;
       drawTextAt(title.toUpperCase(), leftX, cursorY, {
         font: FONT_SANS_BOLD,
@@ -268,6 +287,16 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
         .lineWidth(0.6)
         .stroke();
       cursorY += 3;
+
+      if (cleanDesc) {
+        drawTextAt(cleanDesc, leftX + 2, cursorY, {
+          font: FONT_SANS,
+          size: 7.5,
+          color: C.slate500,
+          width: pageWidth - 6,
+        });
+        cursorY += descH;
+      }
     };
 
     const drawKeyValue = (
@@ -620,10 +649,17 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
     // SECTION 1: BUSINESS, CONTACTS & METADATA
     // =========================================================================
     if (!mods || mods.business) {
-      drawSectionHeader('01', 'Dane kontaktowe, firmowe i metadane strony');
+      drawSectionHeader(
+        '01',
+        'Dane kontaktowe, firmowe i metadane strony',
+        RECON_DESCRIPTIONS.businessSection
+      );
       const biz = result.business;
 
-      drawSubHeading('Identyfikatory firmowe i kontakt');
+      drawSubHeading(
+        'Identyfikatory firmowe i kontakt',
+        `${RECON_DESCRIPTIONS.identifiers} ${RECON_DESCRIPTIONS.phones}`
+      );
       drawKeyValue('NIP', safeArr<string>(biz?.identifiers?.nip).join(', ') || 'Brak wykrytych', {
         mono: true,
       });
@@ -675,7 +711,7 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
         ];
         const metaRows = rawMetaRows.filter((r) => Boolean(safeStr(r[1])));
         if (metaRows.length > 0) {
-          drawSubHeading('Metadane strony (HTML / OpenGraph)');
+          drawSubHeading('Metadane strony (HTML / OpenGraph)', RECON_DESCRIPTIONS.metaTags);
           for (const [k, v, mono] of metaRows) {
             drawKeyValue(k, v, { mono });
           }
@@ -684,7 +720,7 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
       const socials = safeArr(biz?.socialLinks, 40);
       if (socials.length > 0) {
-        drawSubHeading(`Profile społecznościowe (${socials.length})`);
+        drawSubHeading(`Profile społecznościowe (${socials.length})`, RECON_DESCRIPTIONS.socialLinks);
         drawBulletList(
           socials.map((s) => `${safeStr(s.platform, 40)}: ${safeStr(s.url, 220)}`),
           true
@@ -693,7 +729,7 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
       const feeds = safeArr(biz?.feeds, 15);
       if (feeds.length > 0) {
-        drawSubHeading(`Kanały RSS / Atom (${feeds.length})`);
+        drawSubHeading(`Kanały RSS / Atom (${feeds.length})`, RECON_DESCRIPTIONS.feeds);
         drawBulletList(
           feeds.map((f) => `${safeStr(f.title || f.type, 50)}: ${safeStr(f.url, 220)}`),
           true
@@ -702,7 +738,10 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
       const schemas = safeArr(biz?.schemaEntities, 20);
       if (schemas.length > 0) {
-        drawSubHeading(`Dane strukturalne Schema.org (${schemas.length})`);
+        drawSubHeading(
+          `Dane strukturalne Schema.org (${schemas.length})`,
+          RECON_DESCRIPTIONS.schemaOrg
+        );
         drawBulletList(
           schemas.map(
             (e) =>
@@ -716,7 +755,11 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
     // SECTION 2: PUBLIC REGISTRIES (VAT MF, KRS, VIES)
     // =========================================================================
     if (!mods || mods.registries) {
-      drawSectionHeader('02', 'Publiczne rejestry firmowe (Biała Lista VAT MF, KRS, EU VIES)');
+      drawSectionHeader(
+        '02',
+        'Publiczne rejestry firmowe (Biała Lista VAT MF, KRS, EU VIES)',
+        RECON_DESCRIPTIONS.registriesSection
+      );
       const reg = result.registries;
       const vatList = safeArr(reg?.vatList, 15);
       const krsList = safeArr(reg?.krsList, 15);
@@ -731,7 +774,10 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
         );
       } else {
         if (vatList.length > 0) {
-          drawSubHeading(`Biała Lista podatników VAT MF (${vatList.length})`);
+          drawSubHeading(
+            `Biała Lista podatników VAT MF (${vatList.length})`,
+            RECON_DESCRIPTIONS.vatWhitelist
+          );
           for (const v of vatList) {
             drawKeyValue('Nazwa podmiotu', v.name);
             drawKeyValue('NIP', v.nip, {
@@ -759,7 +805,10 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
         }
 
         if (krsList.length > 0) {
-          drawSubHeading(`Krajowy Rejestr Sądowy — KRS (${krsList.length})`);
+          drawSubHeading(
+            `Krajowy Rejestr Sądowy — KRS (${krsList.length})`,
+            RECON_DESCRIPTIONS.krsRegistry
+          );
           for (const k of krsList) {
             drawKeyValue(
               'Nazwa / Forma prawna',
@@ -784,7 +833,7 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
         }
 
         if (viesList.length > 0) {
-          drawSubHeading(`EU VIES (${viesList.length})`);
+          drawSubHeading(`EU VIES (${viesList.length})`, RECON_DESCRIPTIONS.viesRegistry);
           for (const v of viesList) {
             drawKeyValue('VAT-EU', v.vatCode, {
               mono: true,
@@ -808,7 +857,11 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
     // SECTION 3: PUBLIC FILES, WAYBACK & ECOSYSTEM
     // =========================================================================
     if (!mods || mods.publicFiles || mods.wayback || mods.ecosystem) {
-      drawSectionHeader('03', 'Pliki publiczne, archiwum Wayback Machine i ekosystem');
+      drawSectionHeader(
+        '03',
+        'Pliki publiczne, archiwum Wayback Machine i ekosystem',
+        RECON_DESCRIPTIONS.publicFilesSection
+      );
 
       if (!mods || mods.publicFiles) {
         const files = safeArr(result.publicFiles, 15);
@@ -816,7 +869,10 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
           drawSubHeading('Standardowe pliki publiczne');
           for (const f of files) {
             const extra = f.sitemapUrlCount ? `${f.sitemapUrlCount} URL · ` : '';
-            drawKeyValue(safeStr(f.name, 40), `${extra}${safeStr(f.summary, 180)}`, {
+            const hint = RECON_DESCRIPTIONS.publicFileHints[f.id]
+              ? ` — ${RECON_DESCRIPTIONS.publicFileHints[f.id]}`
+              : '';
+            drawKeyValue(safeStr(f.name, 40), `${extra}${safeStr(f.summary, 140)}${hint}`, {
               badge: {
                 text: f.found
                   ? `HTTP ${f.statusCode ?? 200}`
@@ -831,7 +887,7 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
       }
 
       if (!mods || mods.wayback) {
-        drawSubHeading('Historia witryny (Wayback Machine)');
+        drawSubHeading('Historia witryny (Wayback Machine)', RECON_DESCRIPTIONS.waybackSection);
         const wb = result.wayback;
         if (wb?.available) {
           drawKeyValue('Najstarsza migawka', wb.firstSnapshotDate || '—', { mono: true });
@@ -844,7 +900,10 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
       if (!mods || mods.ecosystem) {
         const eco = result.ecosystem;
-        drawSubHeading('Aplikacje mobilne, BIMI i zasoby zewnętrzne');
+        drawSubHeading(
+          'Aplikacje mobilne, BIMI i zasoby zewnętrzne',
+          `${RECON_DESCRIPTIONS.mobileAndBimi} ${RECON_DESCRIPTIONS.thirdPartyDomains}`
+        );
         if (safeArr<string>(eco?.iosAppIds).length > 0) {
           drawKeyValue('Aplikacje iOS (.well-known)', eco.iosAppIds.join(', '), { mono: true });
         }
@@ -881,7 +940,11 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
     // SECTION 4: HTTP HEADERS, TECHNOLOGIES & COOKIES
     // =========================================================================
     if (!mods || mods.httpAndTech) {
-      drawSectionHeader('04', 'Nagłówki HTTP, stos technologiczny i ciasteczka');
+      drawSectionHeader(
+        '04',
+        'Nagłówki HTTP, stos technologiczny i ciasteczka',
+        RECON_DESCRIPTIONS.httpSection
+      );
       const ht = result.httpAndTech;
 
       drawKeyValue('Kod odpowiedzi HTTP', ht?.statusCode ? String(ht.statusCode) : '—', {
@@ -907,7 +970,7 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
       const srvHeaders = safeArr(ht?.serverHeaders, 20);
       if (srvHeaders.length > 0) {
-        drawSubHeading('Nagłówki serwera i odpowiedzi');
+        drawSubHeading('Nagłówki serwera i odpowiedzi', RECON_DESCRIPTIONS.serverHeaders);
         for (const h of srvHeaders) {
           drawKeyValue(safeStr(h.name, 50), safeStr(h.value, 220), { mono: true });
         }
@@ -915,7 +978,7 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
       const secList = safeArr(ht?.securityHeaders, 16);
       if (secList.length > 0) {
-        drawSubHeading('Audyt nagłówków bezpieczeństwa');
+        drawSubHeading('Audyt nagłówków bezpieczeństwa', RECON_DESCRIPTIONS.securityHeaders);
         for (const h of secList) {
           drawKeyValue(
             safeStr(h.name, 50),
@@ -933,7 +996,7 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
       const techs = safeArr(ht?.technologies, 35);
       if (techs.length > 0) {
-        drawSubHeading(`Wykryte technologie (${techs.length})`);
+        drawSubHeading(`Wykryte technologie (${techs.length})`, RECON_DESCRIPTIONS.technologies);
         drawBulletList(
           techs.map(
             (t) =>
@@ -946,7 +1009,7 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
       const cookies = safeArr(ht?.cookies, 25);
       if (cookies.length > 0) {
-        drawSubHeading(`Ciasteczka Set-Cookie (${cookies.length})`);
+        drawSubHeading(`Ciasteczka Set-Cookie (${cookies.length})`, RECON_DESCRIPTIONS.cookies);
         drawBulletList(
           cookies.map((c) => {
             const flags = [
@@ -965,11 +1028,18 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
     // SECTION 5: DNS, RDAP/WHOIS, NETWORK IP/ASN & TLS
     // =========================================================================
     if (!mods || mods.dns || mods.rdapDomain || mods.network || mods.tls) {
-      drawSectionHeader('05', 'Infrastruktura: DNS, RDAP/WHOIS, IP/ASN oraz SSL/TLS');
+      drawSectionHeader(
+        '05',
+        'Infrastruktura: DNS, RDAP/WHOIS, IP/ASN oraz SSL/TLS',
+        RECON_DESCRIPTIONS.infraSection
+      );
 
       if (!mods || mods.dns) {
         const d = result.dns;
-        drawSubHeading('Rekordy DNS i zabezpieczenia poczty');
+        drawSubHeading(
+          'Rekordy DNS i zabezpieczenia poczty',
+          `${RECON_DESCRIPTIONS.dnsSection} ${RECON_DESCRIPTIONS.dnsSpfDmarc}`
+        );
         drawKeyValue('Rekordy A (IPv4)', safeArr<string>(d?.a).join(', ') || 'Brak', {
           mono: true,
         });
@@ -1022,7 +1092,7 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
       if (!mods || mods.rdapDomain) {
         const rd = result.rdapDomain;
-        drawSubHeading('RDAP / WHOIS domeny');
+        drawSubHeading('RDAP / WHOIS domeny', RECON_DESCRIPTIONS.rdapSection);
         if (rd?.available) {
           drawKeyValue('Domena', rd.domainName, { mono: true });
           drawKeyValue('Rejestrator', rd.registrar || '—');
@@ -1057,7 +1127,7 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
       if (!mods || mods.network) {
         const net = result.network;
-        drawSubHeading('Sieć IP, ASN i Reverse DNS (PTR)');
+        drawSubHeading('Sieć IP, ASN i Reverse DNS (PTR)', RECON_DESCRIPTIONS.networkSection);
         drawKeyValue('Główny adres IP', net?.primaryIp || '—', { mono: true });
         if (net?.asn || net?.asnOrg) {
           drawKeyValue('ASN / Operator', [net.asn, net.asnOrg].filter(Boolean).join(' — '), {
@@ -1081,7 +1151,10 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
       if (!mods || mods.tls) {
         const t = result.tls;
-        drawSubHeading('Certyfikat SSL/TLS');
+        drawSubHeading(
+          'Certyfikat SSL/TLS',
+          `${RECON_DESCRIPTIONS.tlsSection} ${RECON_DESCRIPTIONS.tlsSan}`
+        );
         if (t?.available) {
           drawKeyValue(
             'Status ważności',
@@ -1129,7 +1202,8 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
       const subs = safeArr<string>(ct?.subdomains, 240);
       drawSectionHeader(
         '06',
-        `Subdomeny z Certificate Transparency (${ct?.totalUniqueSubdomains ?? subs.length})`
+        `Subdomeny z Certificate Transparency (${ct?.totalUniqueSubdomains ?? subs.length})`,
+        RECON_DESCRIPTIONS.ctSubdomainsSection
       );
       if (ct?.available && subs.length > 0) {
         if (ct.earliestCertDate || ct.latestCertDate) {
@@ -1176,8 +1250,13 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
     // =========================================================================
     if (!mods || mods.emailIntel) {
       const ei = result.emailIntel;
-      drawSectionHeader('07', 'Analiza e-maili, Gravatar, OpenPGP oraz DKIM / MTA-STS / TLS-RPT');
+      drawSectionHeader(
+        '07',
+        'Analiza e-maili, Gravatar, OpenPGP oraz DKIM / MTA-STS / TLS-RPT',
+        RECON_DESCRIPTIONS.emailIntelSection
+      );
       if (ei) {
+        drawSubHeading('Wzorzec adresacji i wykryte e-maile', RECON_DESCRIPTIONS.emailPattern);
         const emailsList = safeArr(ei.emails, 50);
         drawKeyValue(
           'Wykryte adresy e-mail',
@@ -1212,7 +1291,7 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
         const gravs = safeArr(ei.gravatars, 10);
         if (gravs.length > 0) {
-          drawSubHeading(`Profile publiczne Gravatar (${gravs.length})`);
+          drawSubHeading(`Profile publiczne Gravatar (${gravs.length})`, RECON_DESCRIPTIONS.gravatar);
           drawBulletList(
             gravs.map(
               (g) =>
@@ -1225,7 +1304,7 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
         const pgps = safeArr(ei.pgpKeys, 10);
         if (pgps.length > 0) {
-          drawSubHeading(`Klucze publiczne OpenPGP (${pgps.length})`);
+          drawSubHeading(`Klucze publiczne OpenPGP (${pgps.length})`, RECON_DESCRIPTIONS.openPgp);
           drawBulletList(
             pgps.map(
               (k) =>
@@ -1235,7 +1314,10 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
           );
         }
 
-        drawSubHeading('Rozszerzone zabezpieczenia poczty (DKIM / MTA-STS / TLS-RPT)');
+        drawSubHeading(
+          'Rozszerzone zabezpieczenia poczty (DKIM / MTA-STS / TLS-RPT)',
+          `${RECON_DESCRIPTIONS.dkim} ${RECON_DESCRIPTIONS.mtaSts}`
+        );
         const dkims = safeArr(ei.dkimSelectors, 16);
         drawKeyValue(
           'Selektory DKIM',
@@ -1288,11 +1370,18 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
     // =========================================================================
     if (!mods || mods.saasAndTracking) {
       const st = result.saasAndTracking;
-      drawSectionHeader('08', 'Ekosystem SaaS (SPF/TXT), ID analityczne, OpenID SSO i Favicon');
+      drawSectionHeader(
+        '08',
+        'Ekosystem SaaS (SPF/TXT), ID analityczne, OpenID SSO i Favicon',
+        RECON_DESCRIPTIONS.saasSection
+      );
       if (st) {
         const saasList = safeArr(st.saasServices, 35);
         if (saasList.length > 0) {
-          drawSubHeading(`Wykryte narzędzia SaaS z DNS TXT / SPF (${saasList.length})`);
+          drawSubHeading(
+            `Wykryte narzędzia SaaS z DNS TXT / SPF (${saasList.length})`,
+            RECON_DESCRIPTIONS.saasServices
+          );
           drawBulletList(
             saasList.map(
               (s) =>
@@ -1317,14 +1406,20 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
         const trIds = safeArr(st.trackingIds, 30);
         if (trIds.length > 0) {
-          drawSubHeading(`Identyfikatory analityczne i reklamowe (${trIds.length})`);
+          drawSubHeading(
+            `Identyfikatory analityczne i reklamowe (${trIds.length})`,
+            RECON_DESCRIPTIONS.trackingIds
+          );
           drawBulletList(
             trIds.map((t) => `${safeStr(t.provider, 36)}: ${safeStr(t.id, 60)}`),
             true
           );
         }
 
-        drawSubHeading('OpenID Connect SSO, .well-known i odcisk Favicon');
+        drawSubHeading(
+          'OpenID Connect SSO, .well-known i odcisk Favicon',
+          `${RECON_DESCRIPTIONS.openidAndWellKnown} ${RECON_DESCRIPTIONS.faviconHash}`
+        );
         drawKeyValue(
           'OpenID Connect SSO',
           st.openidConfig?.found
@@ -1367,7 +1462,11 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
     if (!mods || mods.documentMeta) {
       const dm = result.documentMeta;
       const docs = safeArr(dm?.documents, 10);
-      drawSectionHeader('09', `Metadane publicznych dokumentów PDF (${docs.length})`);
+      drawSectionHeader(
+        '09',
+        `Metadane publicznych dokumentów PDF (${docs.length})`,
+        RECON_DESCRIPTIONS.documentMetaSection
+      );
       if (docs.length === 0) {
         drawMutedNote(
           dm?.note || 'Na przeskanowanych stronach nie wykryto publicznych dokumentów PDF.'
@@ -1395,11 +1494,15 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
     // =========================================================================
     if (!mods || mods.reputation) {
       const rp = result.reputation;
-      drawSectionHeader('10', 'Reputacja (DNSBL) i międzynarodowy rejestr GLEIF (LEI)');
+      drawSectionHeader(
+        '10',
+        'Reputacja (DNSBL) i międzynarodowy rejestr GLEIF (LEI)',
+        RECON_DESCRIPTIONS.reputationSection
+      );
       if (rp) {
         const dnsblList = safeArr(rp.dnsbl, 12);
         if (dnsblList.length > 0) {
-          drawSubHeading('Listy blokad DNSBL (IP i domena)');
+          drawSubHeading('Listy blokad DNSBL (IP i domena)', RECON_DESCRIPTIONS.dnsbl);
           for (const entry of dnsblList) {
             drawKeyValue(
               safeStr(entry.list, 36),
@@ -1426,7 +1529,7 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
         }
 
         const gleifList = safeArr(rp.gleifEntries, 5);
-        drawSubHeading(`Rejestr GLEIF LEI (${gleifList.length})`);
+        drawSubHeading(`Rejestr GLEIF LEI (${gleifList.length})`, RECON_DESCRIPTIONS.gleifLei);
         if (gleifList.length === 0) {
           drawMutedNote('Nie znaleziono przypisanego kodu LEI w bazie GLEIF.');
         } else {
@@ -1459,7 +1562,11 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
     // =========================================================================
     const scannedPages = safeArr(result.pagesScanned, 120);
     if (scannedPages.length > 0) {
-      drawSectionHeader('11', `Przeskanowane strony (${scannedPages.length})`);
+      drawSectionHeader(
+        '11',
+        `Przeskanowane strony (${scannedPages.length})`,
+        RECON_DESCRIPTIONS.scannedPagesSection
+      );
       if (result.diagnostics) {
         const dg = result.diagnostics;
         const diagParts = [

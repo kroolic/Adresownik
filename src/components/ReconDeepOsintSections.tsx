@@ -16,6 +16,7 @@ import {
 import { useState } from 'react';
 import type { DomainReconResult } from '../types.ts';
 import { isSafeHttpUrl } from '../utils/export.ts';
+import { RECON_DESCRIPTIONS } from '../utils/reconDescriptions.ts';
 
 interface ReconDeepOsintProps {
   result: DomainReconResult;
@@ -85,14 +86,22 @@ export function ReconDeepOsintSections({
               {emailIntel.emails.length} e-maili · {emailIntel.dkimSelectors.length} selektorów DKIM
             </span>
           </div>
+          <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+            {RECON_DESCRIPTIONS.emailIntelSection}
+          </p>
 
           <div className="p-5 space-y-6 text-xs">
             {/* Naming Pattern + Related Domains */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="space-y-2.5">
-                <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                  Wzorzec adresacji i wykryte adresy ({emailIntel.emails.length})
-                </h3>
+                <div className="space-y-1">
+                  <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                    Wzorzec adresacji i wykryte adresy ({emailIntel.emails.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {RECON_DESCRIPTIONS.emailPattern}
+                  </p>
+                </div>
                 <div className="p-3.5 border border-slate-200 rounded-lg bg-slate-50/50 space-y-2">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <span className="text-slate-500">Wykryty schemat firmowy:</span>
@@ -176,9 +185,14 @@ export function ReconDeepOsintSections({
               </div>
 
               <div className="space-y-2.5">
-                <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                  Powiązane i zewnętrzne domeny e-mail ({emailIntel.relatedDomains.length})
-                </h3>
+                <div className="space-y-1">
+                  <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                    Powiązane i zewnętrzne domeny e-mail ({emailIntel.relatedDomains.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {RECON_DESCRIPTIONS.relatedEmailDomains}
+                  </p>
+                </div>
                 {emailIntel.relatedDomains.length === 0 ? (
                   <p className="text-slate-500">
                     Wszystkie wykryte adresy należą do badanej domeny lub nie znaleziono adresów
@@ -216,9 +230,14 @@ export function ReconDeepOsintSections({
             {/* Gravatar & OpenPGP */}
             <div className="pt-5 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="space-y-2.5">
-                <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                  Profile publiczne Gravatar ({emailIntel.gravatars.length})
-                </h3>
+                <div className="space-y-1">
+                  <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                    Profile publiczne Gravatar ({emailIntel.gravatars.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {RECON_DESCRIPTIONS.gravatar}
+                  </p>
+                </div>
                 {emailIntel.gravatars.length === 0 ? (
                   <p className="text-slate-500">
                     Brak publicznych profili Gravatar dla sprawdzonych adresów e-mail.
@@ -259,10 +278,15 @@ export function ReconDeepOsintSections({
               </div>
 
               <div className="space-y-2.5">
-                <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>Klucze publiczne OpenPGP — WKD / keys.openpgp.org ({emailIntel.pgpKeys.length})</span>
-                </h3>
+                <div className="space-y-1">
+                  <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>Klucze publiczne OpenPGP — WKD / keys.openpgp.org ({emailIntel.pgpKeys.length})</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {RECON_DESCRIPTIONS.openPgp}
+                  </p>
+                </div>
                 {emailIntel.pgpKeys.length === 0 ? (
                   <p className="text-slate-500">
                     Nie opublikowano kluczy OpenPGP (WKD ani keys.openpgp.org) dla badanych adresów.
@@ -321,6 +345,9 @@ export function ReconDeepOsintSections({
                         : 'Brak typowych'}
                     </span>
                   </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {RECON_DESCRIPTIONS.dkim}
+                  </p>
                   {emailIntel.dkimSelectors.length === 0 ? (
                     <p className="text-slate-500">
                       Żaden z 16 popularnych selektorów DKIM nie odpowiedział (domena może używać
@@ -362,6 +389,9 @@ export function ReconDeepOsintSections({
                         : 'Brak'}
                     </span>
                   </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {RECON_DESCRIPTIONS.mtaSts}
+                  </p>
                   {emailIntel.mtaSts.dnsFound ? (
                     <dl className="space-y-1 font-mono text-[11px] text-slate-700">
                       {emailIntel.mtaSts.id && <div>id: {emailIntel.mtaSts.id}</div>}
@@ -393,6 +423,9 @@ export function ReconDeepOsintSections({
                       {emailIntel.tlsRpt.found ? 'Skonfigurowany' : 'Brak'}
                     </span>
                   </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {RECON_DESCRIPTIONS.tlsRpt}
+                  </p>
                   {emailIntel.tlsRpt.found ? (
                     <div className="font-mono text-[11px] text-slate-700 break-all">
                       {emailIntel.tlsRpt.rua || emailIntel.tlsRpt.record}
@@ -426,24 +459,32 @@ export function ReconDeepOsintSections({
               {saas.saasServices.length} usług SaaS · {saas.trackingIds.length} ID analitycznych
             </span>
           </div>
+          <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+            {RECON_DESCRIPTIONS.saasSection}
+          </p>
 
           <div className="p-5 space-y-6 text-xs">
             {/* SaaS Services + Recursive SPF */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                    Wykryte narzędzia SaaS z DNS TXT i SPF ({saas.saasServices.length})
-                  </h3>
-                  {saas.spfLookupCount > 0 && (
-                    <span
-                      className={`font-mono text-[11px] tabular-nums ${
-                        saas.spfLookupCount > 10 ? 'text-red-700 font-semibold' : 'text-slate-500'
-                      }`}
-                    >
-                      Zapytania SPF: {saas.spfLookupCount}/10
-                    </span>
-                  )}
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                      Wykryte narzędzia SaaS z DNS TXT i SPF ({saas.saasServices.length})
+                    </h3>
+                    {saas.spfLookupCount > 0 && (
+                      <span
+                        className={`font-mono text-[11px] tabular-nums ${
+                          saas.spfLookupCount > 10 ? 'text-red-700 font-semibold' : 'text-slate-500'
+                        }`}
+                      >
+                        Zapytania SPF: {saas.spfLookupCount}/10
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {RECON_DESCRIPTIONS.saasServices}
+                  </p>
                 </div>
 
                 {saas.saasServices.length === 0 ? (
@@ -497,9 +538,14 @@ export function ReconDeepOsintSections({
 
               {/* Tracking & Advertising IDs */}
               <div className="space-y-2.5">
-                <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                  Identyfikatory analityczne i reklamowe ({saas.trackingIds.length})
-                </h3>
+                <div className="space-y-1">
+                  <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                    Identyfikatory analityczne i reklamowe ({saas.trackingIds.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {RECON_DESCRIPTIONS.trackingIds}
+                  </p>
+                </div>
                 {saas.trackingIds.length === 0 ? (
                   <p className="text-slate-500">
                     Nie wykryto identyfikatorów GTM, GA4, Google Ads, AdSense, Meta Pixel, Clarity
@@ -550,9 +596,14 @@ export function ReconDeepOsintSections({
             {/* OpenID SSO + Modern .well-known + Favicon Hash */}
             <div className="pt-5 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="space-y-2.5">
-                <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                  OpenID Connect (SSO) i nowe zasoby .well-known
-                </h3>
+                <div className="space-y-1">
+                  <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                    OpenID Connect (SSO) i nowe zasoby .well-known
+                  </h3>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {RECON_DESCRIPTIONS.openidAndWellKnown}
+                  </p>
+                </div>
                 <dl className="divide-y divide-slate-100 border border-slate-200 rounded-lg px-3.5">
                   <div className="py-2 flex items-start justify-between gap-3">
                     <dt className="text-slate-500 shrink-0">OpenID SSO</dt>
@@ -618,10 +669,15 @@ export function ReconDeepOsintSections({
               </div>
 
               <div className="space-y-2.5">
-                <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                  <Fingerprint className="w-3.5 h-3.5" />
-                  <span>Odcisk ikony Favicon (Shodan mmh3 / SHA-256)</span>
-                </h3>
+                <div className="space-y-1">
+                  <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                    <Fingerprint className="w-3.5 h-3.5" />
+                    <span>Odcisk ikony Favicon (Shodan mmh3 / SHA-256)</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {RECON_DESCRIPTIONS.faviconHash}
+                  </p>
+                </div>
                 {!saas.favicon.found ? (
                   <p className="text-slate-500">
                     Nie udało się pobrać pliku ikony (favicon) dla obliczenia odcisku.
@@ -699,6 +755,9 @@ export function ReconDeepOsintSections({
                   </span>
                 )}
               </div>
+              <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+                {RECON_DESCRIPTIONS.documentMetaSection}
+              </p>
 
               <div className="p-5 text-xs space-y-3">
                 {docMeta.documents.length === 0 ? (
@@ -803,14 +862,22 @@ export function ReconDeepOsintSections({
                     : 'Brak blokad DNSBL'}
                 </span>
               </div>
+              <p className="px-5 py-2.5 text-xs text-slate-600 bg-blue-50/40 border-b border-slate-200/80 leading-relaxed">
+                {RECON_DESCRIPTIONS.reputationSection}
+              </p>
 
               <div className="p-5 space-y-5 text-xs">
                 {/* DNSBL Table */}
                 <div className="space-y-2">
-                  <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                    <Activity className="w-3.5 h-3.5" />
-                    <span>Listy blokad DNSBL (IP i domena)</span>
-                  </h3>
+                  <div className="space-y-1">
+                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                      <Activity className="w-3.5 h-3.5" />
+                      <span>Listy blokad DNSBL (IP i domena)</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      {RECON_DESCRIPTIONS.dnsbl}
+                    </p>
+                  </div>
                   {rep.dnsbl.length === 0 ? (
                     <p className="text-slate-500">Brak danych do sprawdzenia w listach DNSBL.</p>
                   ) : (
@@ -854,9 +921,14 @@ export function ReconDeepOsintSections({
 
                 {/* GLEIF LEI */}
                 <div className="pt-4 border-t border-slate-200 space-y-2.5">
-                  <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                    Globalny identyfikator podmiotu prawnego — GLEIF LEI ({rep.gleifEntries.length})
-                  </h3>
+                  <div className="space-y-1">
+                    <h3 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                      Globalny identyfikator podmiotu prawnego — GLEIF LEI ({rep.gleifEntries.length})
+                    </h3>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      {RECON_DESCRIPTIONS.gleifLei}
+                    </p>
+                  </div>
                   {rep.gleifEntries.length === 0 ? (
                     <p className="text-slate-500">
                       Nie znaleziono przypisanego kodu LEI w bazie GLEIF (kod LEI posiadają głównie
