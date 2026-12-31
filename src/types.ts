@@ -391,6 +391,47 @@ export interface ReconEcosystemInfo {
   };
 }
 
+export interface ReconThumbnailInfo {
+  available: boolean;
+  dataUrl: string;
+  mimeType: string;
+  source: 'screenshot' | 'og_image' | 'none';
+  provider: string;
+  capturedUrl: string;
+  capturedAt: string;
+  note?: string;
+}
+
+export interface ReconConfig {
+  screenshot: boolean;
+  business: boolean;
+  registries: boolean;
+  publicFiles: boolean;
+  httpAndTech: boolean;
+  dns: boolean;
+  tls: boolean;
+  rdapDomain: boolean;
+  network: boolean;
+  ctSubdomains: boolean;
+  wayback: boolean;
+  ecosystem: boolean;
+}
+
+export const DEFAULT_RECON_CONFIG: ReconConfig = {
+  screenshot: true,
+  business: true,
+  registries: true,
+  publicFiles: true,
+  httpAndTech: true,
+  dns: true,
+  tls: true,
+  rdapDomain: true,
+  network: true,
+  ctSubdomains: true,
+  wayback: true,
+  ecosystem: true,
+};
+
 export interface ReconProgress {
   completedSteps: number;
   totalSteps: number;
@@ -398,10 +439,18 @@ export interface ReconProgress {
   currentStepLabel: string;
   completedLabels: string[];
   elapsedMs: number;
+  crawlScannedPages?: number;
+  crawlTargetPages?: number;
+  crawlQueueSize?: number;
+  crawlBatchIndex?: number;
+  crawlBatchSize?: number;
+  currentUrls?: string[];
+  phonesFound?: number;
+  idsFound?: number;
 }
 
 export type ReconStreamEvent =
-  | { type: 'progress'; progress: ReconProgress }
+  | { type: 'progress'; progress: ReconProgress; partialResult?: DomainReconResult }
   | { type: 'done'; result: DomainReconResult }
   | { type: 'error'; error: string };
 
@@ -413,6 +462,8 @@ export interface DomainReconResult {
   apexDomain: string;
   scannedAt: string;
   durationMs: number;
+  enabledModules: ReconConfig;
+  thumbnail?: ReconThumbnailInfo;
   business: ReconBusinessInfo;
   publicFiles: ReconPublicFile[];
   httpAndTech: ReconHttpAndTech;
@@ -424,4 +475,15 @@ export interface DomainReconResult {
   registries: ReconPublicRegistriesInfo;
   wayback: ReconWaybackInfo;
   ecosystem: ReconEcosystemInfo;
+  pagesScanned?: ScannedPageInfo[];
+  pendingUrls?: string[];
+  skippedAlreadyScanned?: number;
+  stoppedEarly?: boolean;
+  warnings?: string[];
+  diagnostics?: CrawlDiagnostics;
+}
+
+export interface SavedReconRecord {
+  id: string;
+  result: DomainReconResult;
 }

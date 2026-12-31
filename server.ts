@@ -7,12 +7,15 @@ import {
   runWebsiteExtraction,
   sanitizeCrawlerConfig,
 } from './src/server/extractor.ts';
-import { runDomainRecon } from './src/server/recon.ts';
+import { runDomainRecon, runManualRecon, sanitizeReconConfig } from './src/server/recon.ts';
+import { generateReconPdfBuffer, sanitizePdfFilenameHost } from './src/server/reconPdf.ts';
 import { SafeFetchError } from './src/server/safeFetch.ts';
 import { inspectSiteWellKnownFile } from './src/server/siteFiles.ts';
 import type {
   CrawlerConfig,
+  DomainReconResult,
   ExtractionStreamEvent,
+  ReconConfig,
   ReconStreamEvent,
   SiteFileKind,
 } from './src/types.ts';
@@ -67,7 +70,14 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '2mb' }));
+  const defaultJsonParser = express.json({ limit: '2mb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/recon-pdf') {
+      next();
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
 
   app.post('/api/extract', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
@@ -283,6 +293,14 @@ async function startServer() {
     const body = req.body as Record<string, unknown> | undefined;
     const rawUrl = typeof body?.url === 'string' ? body.url : '';
     const userAgent = typeof body?.userAgent === 'string' ? body.userAgent : undefined;
+    const config = sanitizeReconConfig(body?.config as Partial<ReconConfig> | undefined);
+    const crawlSubpages = body?.crawlSubpages !== false;
+    const maxSubpages = parseMaxSubpages(body?.maxSubpages);
+    const excludeUrls = parseUrlList(body?.excludeUrls, 5000);
+    const seedUrls = parseUrlList(body?.seedUrls, 2500);
+    const crawlerConfig = sanitizeCrawlerConfig(
+      body?.crawlerConfig as Partial<CrawlerConfig> | undefined
+    );
 
     if (!rawUrl.trim()) {
       res.status(400).json({ error: 'Wpisz adres WWW strony do rekonesansu.' });
@@ -297,6 +315,12 @@ async function startServer() {
     try {
       const result = await runDomainRecon(rawUrl, {
         userAgent,
+        config,
+        crawlSubpages,
+        maxSubpages,
+        excludeUrls,
+        seedUrls,
+        crawlerConfig,
         signal: controller.signal,
       });
       res.json(result);
@@ -323,6 +347,14 @@ async function startServer() {
     const body = req.body as Record<string, unknown> | undefined;
     const rawUrl = typeof body?.url === 'string' ? body.url : '';
     const userAgent = typeof body?.userAgent === 'string' ? body.userAgent : undefined;
+    const config = sanitizeReconConfig(body?.config as Partial<ReconConfig> | undefined);
+    const crawlSubpages = body?.crawlSubpages !== false;
+    const maxSubpages = parseMaxSubpages(body?.maxSubpages);
+    const excludeUrls = parseUrlList(body?.excludeUrls, 5000);
+    const seedUrls = parseUrlList(body?.seedUrls, 2500);
+    const crawlerConfig = sanitizeCrawlerConfig(
+      body?.crawlerConfig as Partial<CrawlerConfig> | undefined
+    );
 
     if (!rawUrl.trim()) {
       res.status(400).json({ error: 'Wpisz adres WWW strony do rekonesansu.' });
@@ -353,9 +385,15 @@ async function startServer() {
     try {
       const result = await runDomainRecon(rawUrl, {
         userAgent,
+        config,
+        crawlSubpages,
+        maxSubpages,
+        excludeUrls,
+        seedUrls,
+        crawlerConfig,
         signal: controller.signal,
-        onProgress: (progress) => {
-          writeEvent({ type: 'progress', progress });
+        onProgress: (progress, partialResult) => {
+          writeEvent({ type: 'progress', progress, partialResult });
         },
       });
       writeEvent({ type: 'done', result });
@@ -371,6 +409,86 @@ async function startServer() {
       if (!res.writableEnded) {
         res.end();
       }
+    }
+  });
+
+  app.post('/api/recon-manual', async (req, res) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (isRateLimited(clientIp)) {
+      res.status(429).json({
+        error: 'Zbyt wiele zapytań w krótkim czasie. Odczekaj chwilę i spróbuj ponownie.',
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const content = typeof body?.content === 'string' ? body.content : '';
+    const label =
+      typeof body?.label === 'string' && body.label.trim()
+        ? body.label.trim().slice(0, 120)
+        : 'Wklejona treść / HTML';
+    const checkRegistries = body?.checkRegistries !== false;
+
+    if (!content.trim()) {
+      res.status(400).json({ error: 'Wklej treść strony lub kod HTML do analizy.' });
+      return;
+    }
+
+    if (content.length > 900_000) {
+      res.status(413).json({ error: 'Wklejona treść jest zbyt duża (maksymalnie ok. 900 KB).' });
+      return;
+    }
+
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+
+    try {
+      const result = await runManualRecon(content, {
+        label,
+        checkRegistries,
+        signal: controller.signal,
+      });
+      res.json(result);
+    } catch {
+      res.status(500).json({
+        error: 'Nie udało się przeanalizować wklejonej treści.',
+      });
+    }
+  });
+
+  app.post('/api/recon-pdf', express.json({ limit: '5mb' }), async (req, res) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (isRateLimited(clientIp)) {
+      res.status(429).json({
+        error: 'Zbyt wiele zapytań w krótkim czasie. Odczekaj chwilę i spróbuj ponownie.',
+      });
+      return;
+    }
+
+    const body = req.body as { result?: DomainReconResult } | undefined;
+    const report = body?.result;
+    if (!report || typeof report !== 'object' || typeof report.hostname !== 'string') {
+      res.status(400).json({ error: 'Brak poprawnych danych raportu do wygenerowania pliku PDF.' });
+      return;
+    }
+
+    try {
+      const pdfBuffer = await generateReconPdfBuffer(report);
+      const safeHost = sanitizePdfFilenameHost(report.hostname);
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const filename = `rekonesans-${safeHost}-${dateStamp}.pdf`;
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(pdfBuffer);
+    } catch {
+      res.status(500).json({
+        error: 'Nie udało się wygenerować raportu PDF. Spróbuj ponownie.',
+      });
     }
   });
 

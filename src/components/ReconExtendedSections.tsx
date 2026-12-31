@@ -17,8 +17,10 @@ import { isSafeHttpUrl } from '../utils/export.ts';
 interface ReconExtendedProps {
   result: DomainReconResult;
   showRegistries: boolean;
-  showEcosystemAndWayback: boolean;
-  showRdapAndNetwork: boolean;
+  showWayback: boolean;
+  showEcosystem: boolean;
+  showRdap: boolean;
+  showNetwork: boolean;
   showSubdomains: boolean;
 }
 
@@ -34,8 +36,10 @@ async function copyPlain(text: string): Promise<boolean> {
 export function ReconExtendedSections({
   result,
   showRegistries,
-  showEcosystemAndWayback,
-  showRdapAndNetwork,
+  showWayback,
+  showEcosystem,
+  showRdap,
+  showNetwork,
   showSubdomains,
 }: ReconExtendedProps) {
   const [subQuery, setSubQuery] = useState('');
@@ -267,139 +271,166 @@ export function ReconExtendedSections({
       {/* ================================================================= */}
       {/* ECOSYSTEM (Mobile apps, 3rd-party domains, BIMI) & WAYBACK        */}
       {/* ================================================================= */}
-      {showEcosystemAndWayback && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Wayback Machine */}
-          <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
-            <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Archive className="w-4 h-4 text-slate-500" />
-                <h2 className="font-display text-sm font-semibold text-slate-900">
-                  2B. Historia witryny (Wayback Machine)
-                </h2>
-              </div>
-              {isSafeHttpUrl(result.wayback.calendarUrl) && (
-                <a
-                  href={result.wayback.calendarUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs font-medium text-blue-700 hover:underline inline-flex items-center gap-1"
-                >
-                  <span>Otwórz kalendarz</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              )}
-            </div>
-
-            <div className="p-5 space-y-3 text-xs">
-              {!result.wayback.available ? (
-                <p className="text-slate-600">
-                  {result.wayback.note || 'Brak dostępnych migawek w Wayback Machine.'}
-                </p>
-              ) : (
-                <dl className="divide-y divide-slate-100">
-                  {result.wayback.firstSnapshotDate && (
-                    <div className="py-2 flex items-center justify-between gap-3">
-                      <dt className="text-slate-500">Najstarsza znana migawka</dt>
-                      <dd className="font-mono tabular-nums">
-                        {isSafeHttpUrl(result.wayback.firstSnapshotUrl) ? (
-                          <a
-                            href={result.wayback.firstSnapshotUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-blue-700 hover:underline inline-flex items-center gap-1"
-                          >
-                            <span>{result.wayback.firstSnapshotDate}</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        ) : (
-                          <span className="text-slate-900">{result.wayback.firstSnapshotDate}</span>
-                        )}
-                      </dd>
-                    </div>
+      {(showWayback || showEcosystem) && (
+        <div
+          className={`grid grid-cols-1 gap-6 ${
+            showWayback && showEcosystem ? 'lg:grid-cols-2' : ''
+          }`}
+        >
+          {/* Wayback Machine & Mobile/BIMI */}
+          {(showWayback || showEcosystem) && (
+            <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
+              <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {showWayback ? (
+                    <Archive className="w-4 h-4 text-slate-500" />
+                  ) : (
+                    <Smartphone className="w-4 h-4 text-slate-500" />
                   )}
-                  {result.wayback.latestSnapshotDate && (
-                    <div className="py-2 flex items-center justify-between gap-3">
-                      <dt className="text-slate-500">Najnowsza migawka</dt>
-                      <dd className="font-mono tabular-nums">
-                        {isSafeHttpUrl(result.wayback.latestSnapshotUrl) ? (
-                          <a
-                            href={result.wayback.latestSnapshotUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-blue-700 hover:underline inline-flex items-center gap-1"
-                          >
-                            <span>{result.wayback.latestSnapshotDate}</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        ) : (
-                          <span className="text-slate-900">
-                            {result.wayback.latestSnapshotDate}
-                          </span>
-                        )}
-                      </dd>
-                    </div>
-                  )}
-                </dl>
-              )}
-
-              {/* BIMI & Mobile apps */}
-              <div className="pt-3 border-t border-slate-200 space-y-3">
-                <div className="flex items-center gap-1.5 font-semibold text-slate-500 uppercase tracking-wider text-[11px]">
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>Powiązane aplikacje mobilne i BIMI</span>
+                  <h2 className="font-display text-sm font-semibold text-slate-900">
+                    {showWayback && showEcosystem
+                      ? '2B. Historia witryny (Wayback Machine), aplikacje i BIMI'
+                      : showWayback
+                        ? '2B. Historia witryny (Wayback Machine)'
+                        : '2B. Powiązane aplikacje mobilne i BIMI'}
+                  </h2>
                 </div>
+                {showWayback && isSafeHttpUrl(result.wayback.calendarUrl) && (
+                  <a
+                    href={result.wayback.calendarUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-medium text-blue-700 hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>Otwórz kalendarz</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </div>
 
-                <dl className="space-y-2">
-                  <div>
-                    <dt className="text-slate-500">
-                      Aplikacje iOS (apple-app-site-association)
-                    </dt>
-                    <dd className="font-mono text-slate-800 break-all">
-                      {result.ecosystem.iosAppIds.length > 0
-                        ? result.ecosystem.iosAppIds.join(', ')
-                        : 'Brak zadeklarowanych aplikacji iOS'}
-                    </dd>
+              <div className="p-5 space-y-3 text-xs">
+                {showWayback && (
+                  <>
+                    {!result.wayback.available ? (
+                      <p className="text-slate-600">
+                        {result.wayback.note || 'Brak dostępnych migawek w Wayback Machine.'}
+                      </p>
+                    ) : (
+                      <dl className="divide-y divide-slate-100">
+                        {result.wayback.firstSnapshotDate && (
+                          <div className="py-2 flex items-center justify-between gap-3">
+                            <dt className="text-slate-500">Najstarsza znana migawka</dt>
+                            <dd className="font-mono tabular-nums">
+                              {isSafeHttpUrl(result.wayback.firstSnapshotUrl) ? (
+                                <a
+                                  href={result.wayback.firstSnapshotUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-blue-700 hover:underline inline-flex items-center gap-1"
+                                >
+                                  <span>{result.wayback.firstSnapshotDate}</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              ) : (
+                                <span className="text-slate-900">
+                                  {result.wayback.firstSnapshotDate}
+                                </span>
+                              )}
+                            </dd>
+                          </div>
+                        )}
+                        {result.wayback.latestSnapshotDate && (
+                          <div className="py-2 flex items-center justify-between gap-3">
+                            <dt className="text-slate-500">Najnowsza migawka</dt>
+                            <dd className="font-mono tabular-nums">
+                              {isSafeHttpUrl(result.wayback.latestSnapshotUrl) ? (
+                                <a
+                                  href={result.wayback.latestSnapshotUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-blue-700 hover:underline inline-flex items-center gap-1"
+                                >
+                                  <span>{result.wayback.latestSnapshotDate}</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              ) : (
+                                <span className="text-slate-900">
+                                  {result.wayback.latestSnapshotDate}
+                                </span>
+                              )}
+                            </dd>
+                          </div>
+                        )}
+                      </dl>
+                    )}
+                  </>
+                )}
+
+                {/* BIMI & Mobile apps */}
+                {showEcosystem && (
+                  <div
+                    className={
+                      showWayback ? 'pt-3 border-t border-slate-200 space-y-3' : 'space-y-3'
+                    }
+                  >
+                    <div className="flex items-center gap-1.5 font-semibold text-slate-500 uppercase tracking-wider text-[11px]">
+                      <Smartphone className="w-3.5 h-3.5" />
+                      <span>Powiązane aplikacje mobilne i BIMI</span>
+                    </div>
+
+                    <dl className="space-y-2">
+                      <div>
+                        <dt className="text-slate-500">
+                          Aplikacje iOS (apple-app-site-association)
+                        </dt>
+                        <dd className="font-mono text-slate-800 break-all">
+                          {result.ecosystem.iosAppIds.length > 0
+                            ? result.ecosystem.iosAppIds.join(', ')
+                            : 'Brak zadeklarowanych aplikacji iOS'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-slate-500">Aplikacje Android (assetlinks.json)</dt>
+                        <dd className="font-mono text-slate-800 break-all">
+                          {result.ecosystem.androidPackages.length > 0
+                            ? result.ecosystem.androidPackages.join(', ')
+                            : 'Brak zadeklarowanych aplikacji Android'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-slate-500">DNS BIMI (logo marki w poczcie)</dt>
+                        <dd className="font-mono text-slate-800 break-all">
+                          {result.ecosystem.bimi.found ? (
+                            <div className="space-y-0.5">
+                              <div>{result.ecosystem.bimi.record}</div>
+                              {result.ecosystem.bimi.logoUrl &&
+                                isSafeHttpUrl(result.ecosystem.bimi.logoUrl) && (
+                                  <a
+                                    href={result.ecosystem.bimi.logoUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-blue-700 hover:underline inline-flex items-center gap-1"
+                                  >
+                                    <span>Logo SVG</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
+                            </div>
+                          ) : (
+                            'Brak rekordu default._bimi'
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
                   </div>
-                  <div>
-                    <dt className="text-slate-500">Aplikacje Android (assetlinks.json)</dt>
-                    <dd className="font-mono text-slate-800 break-all">
-                      {result.ecosystem.androidPackages.length > 0
-                        ? result.ecosystem.androidPackages.join(', ')
-                        : 'Brak zadeklarowanych aplikacji Android'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-slate-500">DNS BIMI (logo marki w poczcie)</dt>
-                    <dd className="font-mono text-slate-800 break-all">
-                      {result.ecosystem.bimi.found ? (
-                        <div className="space-y-0.5">
-                          <div>{result.ecosystem.bimi.record}</div>
-                          {result.ecosystem.bimi.logoUrl &&
-                            isSafeHttpUrl(result.ecosystem.bimi.logoUrl) && (
-                              <a
-                                href={result.ecosystem.bimi.logoUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-blue-700 hover:underline inline-flex items-center gap-1"
-                              >
-                                <span>Logo SVG</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
-                            )}
-                        </div>
-                      ) : (
-                        'Brak rekordu default._bimi'
-                      )}
-                    </dd>
-                  </div>
-                </dl>
+                )}
               </div>
             </div>
-          </div>
+          )}
 
           {/* Third-party external domains */}
-          <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
+          {showEcosystem && (
+            <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
             <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Globe2 className="w-4 h-4 text-slate-500" />
@@ -444,16 +475,20 @@ export function ReconExtendedSections({
               )}
             </div>
           </div>
+          )}
         </div>
       )}
 
       {/* ================================================================= */}
       {/* RDAP / WHOIS DOMAIN & IP / ASN / PTR                              */}
       {/* ================================================================= */}
-      {showRdapAndNetwork && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {(showRdap || showNetwork) && (
+        <div
+          className={`grid grid-cols-1 gap-6 ${showRdap && showNetwork ? 'lg:grid-cols-2' : ''}`}
+        >
           {/* RDAP Domain */}
-          <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
+          {showRdap && (
+            <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
             <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <FileCheck2 className="w-4 h-4 text-slate-500" />
@@ -531,9 +566,11 @@ export function ReconExtendedSections({
               )}
             </div>
           </div>
+          )}
 
           {/* IP Owner / ASN / PTR */}
-          <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
+          {showNetwork && (
+            <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
             <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ServerCog className="w-4 h-4 text-slate-500" />
@@ -602,6 +639,7 @@ export function ReconExtendedSections({
               </dl>
             </div>
           </div>
+          )}
         </div>
       )}
 

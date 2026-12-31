@@ -1,0 +1,1301 @@
+import fs from 'node:fs';
+import PDFDocument from 'pdfkit';
+import type { DomainReconResult } from '../types.ts';
+
+const SANS_REGULAR_CANDIDATES = [
+  '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+  '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+];
+const SANS_BOLD_CANDIDATES = [
+  '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+  '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+];
+const MONO_REGULAR_CANDIDATES = [
+  '/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf',
+  '/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf',
+  '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',
+];
+const MONO_BOLD_CANDIDATES = [
+  '/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Bold.ttf',
+  '/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf',
+  '/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf',
+];
+
+const MAX_EMBED_IMAGE_BYTES = 2_500_000;
+
+function pickExistingPath(candidates: string[]): string | null {
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) return candidate;
+    } catch {
+      // skip
+    }
+  }
+  return null;
+}
+
+function safeStr(val: unknown, maxLen = 600): string {
+  if (typeof val !== 'string') return '';
+  return val
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function safeArr<T>(val: readonly T[] | undefined | null, maxItems = 400): T[] {
+  if (!Array.isArray(val)) return [];
+  return val.slice(0, maxItems) as T[];
+}
+
+function formatDatePl(raw?: string): string {
+  if (!raw) return '—';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return safeStr(raw, 60) || '—';
+  return d.toLocaleString('pl-PL', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatDurationMs(ms?: number): string {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return '—';
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  const sec = ms / 1000;
+  if (sec < 60) return `${sec.toFixed(1)} s`;
+  const m = Math.floor(sec / 60);
+  const rem = Math.round(sec % 60);
+  return `${m} min ${rem} s`;
+}
+
+function decodeValidatedThumbnailBuffer(dataUrl?: string): Buffer | null {
+  if (typeof dataUrl !== 'string') return null;
+  const match = dataUrl.match(/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) return null;
+  const declaredType = match[1];
+  const base64Body = match[2];
+  if (base64Body.length > Math.ceil((MAX_EMBED_IMAGE_BYTES * 4) / 3) + 16) return null;
+  const buf = Buffer.from(base64Body, 'base64');
+  if (buf.length < 12 || buf.length > MAX_EMBED_IMAGE_BYTES) return null;
+
+  if (declaredType === 'png') {
+    const isPng =
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a;
+    return isPng ? buf : null;
+  }
+
+  const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  return isJpeg ? buf : null;
+}
+
+export function sanitizePdfFilenameHost(hostname?: string): string {
+  const cleaned = safeStr(hostname, 80)
+    .toLowerCase()
+    .replace(/[^a-z0-9.-]+/g, '-')
+    .replace(/\.{2,}/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return cleaned || 'raport';
+}
+
+export async function generateReconPdfBuffer(result: DomainReconResult): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const MARGIN_TOP = 42;
+    const MARGIN_BOTTOM = 48;
+    const MARGIN_X = 42;
+
+    const doc = new PDFDocument({
+      size: 'A4',
+      margins: { top: MARGIN_TOP, bottom: MARGIN_BOTTOM, left: MARGIN_X, right: MARGIN_X },
+      bufferPages: true,
+      autoFirstPage: true,
+      info: {
+        Title: `Raport rekonesansu domeny — ${safeStr(result.hostname, 100) || 'Domena'}`,
+        Author: 'Adresownik',
+        Subject: 'Pasywny rekonesans domeny (OSINT)',
+        CreationDate: new Date(),
+      },
+    });
+
+    const chunks: Buffer[] = [];
+    doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    // Register Unicode TTF fonts for full Polish diacritic support
+    const sansRegPath = pickExistingPath(SANS_REGULAR_CANDIDATES);
+    const sansBoldPath = pickExistingPath(SANS_BOLD_CANDIDATES);
+    const monoRegPath = pickExistingPath(MONO_REGULAR_CANDIDATES);
+    const monoBoldPath = pickExistingPath(MONO_BOLD_CANDIDATES);
+
+    const FONT_SANS = sansRegPath ? 'Sans' : 'Helvetica';
+    const FONT_SANS_BOLD = sansBoldPath ? 'SansBold' : 'Helvetica-Bold';
+    const FONT_MONO = monoRegPath ? 'Mono' : 'Courier';
+    const FONT_MONO_BOLD = monoBoldPath ? 'MonoBold' : 'Courier-Bold';
+
+    if (sansRegPath) doc.registerFont('Sans', sansRegPath);
+    if (sansBoldPath) doc.registerFont('SansBold', sansBoldPath);
+    if (monoRegPath) doc.registerFont('Mono', monoRegPath);
+    if (monoBoldPath) doc.registerFont('MonoBold', monoBoldPath);
+
+    const C = {
+      ink: '#0f172a',
+      slate800: '#1e293b',
+      slate700: '#334155',
+      slate500: '#64748b',
+      slate400: '#94a3b8',
+      slate200: '#e2e8f0',
+      slate100: '#f1f5f9',
+      slate50: '#f8fafc',
+      blue: '#1d4ed8',
+      blueSoft: '#eff6ff',
+      emerald: '#047857',
+      emeraldBg: '#ecfdf5',
+      red: '#b91c1c',
+      redBg: '#fef2f2',
+      amberBg: '#fffbeb',
+      amberBorder: '#fcd34d',
+      amberText: '#92400e',
+      white: '#ffffff',
+    };
+
+    const pageWidth = doc.page.width - MARGIN_X * 2;
+    const leftX = MARGIN_X;
+    const maxContentY = doc.page.height - MARGIN_BOTTOM - 6;
+
+    // Track cursor explicitly so PDFKit auto-pagination NEVER collides with our layout math
+    let cursorY = MARGIN_TOP;
+    let kvStripeIndex = 0;
+
+    const addNewPage = () => {
+      doc.addPage();
+      cursorY = MARGIN_TOP;
+    };
+
+    const ensureSpace = (neededPt: number) => {
+      if (cursorY + neededPt > maxContentY && cursorY > MARGIN_TOP + 4) {
+        addNewPage();
+      }
+    };
+
+    const measureH = (text: string, font: string, size: number, width: number): number => {
+      doc.font(font).fontSize(size);
+      return Math.ceil(doc.heightOfString(text, { width, lineGap: 1.5 }));
+    };
+
+    const drawTextAt = (
+      text: string,
+      x: number,
+      y: number,
+      opts: {
+        font: string;
+        size: number;
+        color: string;
+        width: number;
+        align?: 'left' | 'right' | 'center';
+        ellipsis?: boolean;
+        height?: number;
+      }
+    ) => {
+      // Temporarily relax bottom margin during single measured draw so PDFKit never spawns phantom pages
+      const prevBottom = doc.page.margins.bottom;
+      doc.page.margins.bottom = 0;
+      doc
+        .font(opts.font)
+        .fontSize(opts.size)
+        .fillColor(opts.color)
+        .text(text, x, y, {
+          width: opts.width,
+          align: opts.align || 'left',
+          lineGap: 1.5,
+          ellipsis: opts.ellipsis,
+          height: opts.height,
+        });
+      doc.page.margins.bottom = prevBottom;
+    };
+
+    const drawSectionHeader = (num: string, title: string) => {
+      kvStripeIndex = 0;
+      // Keep section header together with at least ~52pt of following content
+      ensureSpace(78);
+      if (cursorY > MARGIN_TOP + 6) cursorY += 10;
+
+      const barH = 24;
+      doc.roundedRect(leftX, cursorY, pageWidth, barH, 3).fill(C.slate100);
+      doc.rect(leftX, cursorY, 3.5, barH).fill(C.blue);
+
+      // Section number badge
+      drawTextAt(num, leftX + 10, cursorY + 6.5, {
+        font: FONT_MONO_BOLD,
+        size: 9,
+        color: C.blue,
+        width: 24,
+      });
+      drawTextAt(title, leftX + 30, cursorY + 6, {
+        font: FONT_SANS_BOLD,
+        size: 10.2,
+        color: C.ink,
+        width: pageWidth - 38,
+      });
+
+      cursorY += barH + 8;
+    };
+
+    const drawSubHeading = (title: string) => {
+      kvStripeIndex = 0;
+      ensureSpace(44);
+      if (cursorY > MARGIN_TOP + 6) cursorY += 4;
+      drawTextAt(title.toUpperCase(), leftX, cursorY, {
+        font: FONT_SANS_BOLD,
+        size: 7.8,
+        color: C.blue,
+        width: pageWidth,
+      });
+      cursorY += 13;
+      doc
+        .moveTo(leftX, cursorY - 2)
+        .lineTo(leftX + pageWidth, cursorY - 2)
+        .strokeColor(C.slate200)
+        .lineWidth(0.6)
+        .stroke();
+      cursorY += 3;
+    };
+
+    const drawKeyValue = (
+      label: string,
+      value: string,
+      options?: {
+        mono?: boolean;
+        badge?: { text: string; tone: 'emerald' | 'amber' | 'red' | 'neutral' };
+      }
+    ) => {
+      const cleanVal = safeStr(value, 520);
+      if (!cleanVal && !options?.badge) return;
+
+      const labelW = 148;
+      const valX = leftX + labelW + 10;
+      const valW = pageWidth - labelW - 14;
+      const valFont = options?.mono ? FONT_MONO : FONT_SANS;
+      const valSize = options?.mono ? 7.7 : 8.4;
+
+      const labelH = measureH(label, FONT_SANS_BOLD, 8.2, labelW);
+      const valText = cleanVal || '';
+      let bw = 0;
+      if (options?.badge) {
+        doc.font(FONT_SANS_BOLD).fontSize(7.2);
+        bw = Math.min(96, Math.ceil(doc.widthOfString(options.badge.text)) + 12);
+      }
+
+      const effectiveValX = options?.badge ? valX + bw + 8 : valX;
+      const effectiveValW = options?.badge
+        ? Math.max(60, leftX + pageWidth - effectiveValX - 4)
+        : valW;
+      const valH = valText ? measureH(valText, valFont, valSize, effectiveValW) : 11;
+      const padY = 4.5;
+      const rowH = Math.max(labelH, valH, 13) + padY * 2;
+
+      ensureSpace(rowH);
+
+      if (kvStripeIndex % 2 === 1) {
+        doc.rect(leftX, cursorY, pageWidth, rowH).fill(C.slate50);
+      }
+      kvStripeIndex += 1;
+
+      drawTextAt(label, leftX + 6, cursorY + padY, {
+        font: FONT_SANS_BOLD,
+        size: 8.2,
+        color: C.slate500,
+        width: labelW - 6,
+      });
+
+      if (options?.badge) {
+        const badgeColors = {
+          emerald: { bg: C.emeraldBg, fg: C.emerald },
+          amber: { bg: C.amberBg, fg: C.amberText },
+          red: { bg: C.redBg, fg: C.red },
+          neutral: { bg: C.slate100, fg: C.slate700 },
+        }[options.badge.tone];
+
+        doc.roundedRect(valX, cursorY + padY - 1, bw, 13, 2.5).fill(badgeColors.bg);
+        drawTextAt(options.badge.text, valX + 6, cursorY + padY + 1, {
+          font: FONT_SANS_BOLD,
+          size: 7.2,
+          color: badgeColors.fg,
+          width: bw - 10,
+        });
+
+        if (valText) {
+          drawTextAt(valText, effectiveValX, cursorY + padY, {
+            font: valFont,
+            size: valSize,
+            color: C.slate800,
+            width: effectiveValW,
+          });
+        }
+      } else {
+        drawTextAt(valText, valX, cursorY + padY, {
+          font: valFont,
+          size: valSize,
+          color: C.ink,
+          width: valW,
+        });
+      }
+
+      cursorY += rowH;
+
+      doc
+        .moveTo(leftX, cursorY)
+        .lineTo(leftX + pageWidth, cursorY)
+        .strokeColor('#eef2f6')
+        .lineWidth(0.5)
+        .stroke();
+    };
+
+    const drawMutedNote = (text: string) => {
+      const clean = safeStr(text, 500);
+      if (!clean) return;
+      const h = measureH(clean, FONT_SANS, 8.2, pageWidth - 8) + 8;
+      ensureSpace(h);
+      drawTextAt(clean, leftX + 4, cursorY + 3, {
+        font: FONT_SANS,
+        size: 8.2,
+        color: C.slate500,
+        width: pageWidth - 8,
+      });
+      cursorY += h;
+    };
+
+    const drawBulletList = (items: string[], mono = false) => {
+      const font = mono ? FONT_MONO : FONT_SANS;
+      const size = mono ? 7.6 : 8.3;
+      for (const raw of items) {
+        const clean = safeStr(raw, 340);
+        if (!clean) continue;
+        const h = measureH(clean, font, size, pageWidth - 18) + 4;
+        ensureSpace(h);
+        drawTextAt('•', leftX + 6, cursorY + 1, {
+          font: FONT_SANS_BOLD,
+          size: 8.5,
+          color: C.blue,
+          width: 10,
+        });
+        drawTextAt(clean, leftX + 16, cursorY + 1, {
+          font,
+          size,
+          color: C.slate700,
+          width: pageWidth - 18,
+        });
+        cursorY += h;
+      }
+      cursorY += 3;
+    };
+
+    // =========================================================================
+    // EXECUTIVE HEADER BANNER
+    // =========================================================================
+    const hostname = safeStr(result.hostname, 120) || 'Nieznana domena';
+    const finalUrl = safeStr(result.finalUrl || result.targetUrl, 220);
+    const scannedAtFormatted = formatDatePl(result.scannedAt);
+    const durationFormatted = formatDurationMs(result.durationMs);
+    const mods = result.enabledModules;
+
+    // Top thin brand rule
+    doc.rect(leftX, cursorY, pageWidth, 3).fill(C.blue);
+    cursorY += 10;
+
+    drawTextAt('ADRESOWNIK  ·  RAPORT PASYWNEGO REKONESANSU DOMENY (OSINT)', leftX, cursorY, {
+      font: FONT_SANS_BOLD,
+      size: 7.5,
+      color: C.blue,
+      width: pageWidth,
+    });
+    cursorY += 13;
+
+    const hostH = measureH(hostname, FONT_SANS_BOLD, 18, pageWidth);
+    drawTextAt(hostname, leftX, cursorY, {
+      font: FONT_SANS_BOLD,
+      size: 18,
+      color: C.ink,
+      width: pageWidth,
+    });
+    cursorY += hostH + 3;
+
+    const subtitleLine = `${finalUrl}   |   Wygenerowano: ${scannedAtFormatted}   |   Czas analizy: ${durationFormatted}`;
+    const subH = measureH(subtitleLine, FONT_MONO, 7.6, pageWidth);
+    drawTextAt(subtitleLine, leftX, cursorY, {
+      font: FONT_MONO,
+      size: 7.6,
+      color: C.slate500,
+      width: pageWidth,
+    });
+    cursorY += subH + 10;
+
+    // =========================================================================
+    // 4-METRIC EXECUTIVE KPI STRIP
+    // =========================================================================
+    const pagesCount =
+      safeArr(result.pagesScanned).length || safeArr(result.business?.extraPagesChecked).length || 1;
+    const idCount =
+      safeArr(result.business?.identifiers?.nip).length +
+      safeArr(result.business?.identifiers?.regon).length +
+      safeArr(result.business?.identifiers?.krs).length +
+      safeArr(result.business?.identifiers?.vatEu).length;
+    const phoneCount = safeArr(result.business?.phones).length;
+    const secHeaders = safeArr(result.httpAndTech?.securityHeaders);
+    const presentSec = secHeaders.filter((h) => h.present).length;
+    const ctCount = result.ctSubdomains?.available ? result.ctSubdomains.totalUniqueSubdomains : 0;
+
+    const kpiH = 44;
+    const kpiW = pageWidth / 4;
+    const kpis = [
+      { label: 'Przeskanowane strony', value: String(pagesCount) },
+      { label: 'Telefony / ID firmowe', value: `${phoneCount} / ${idCount}` },
+      {
+        label: 'Nagłówki bezp. HTTP',
+        value: secHeaders.length > 0 ? `${presentSec} / ${secHeaders.length}` : '—',
+      },
+      {
+        label: 'Subdomeny CT / TLS',
+        value: `${ctCount} / ${
+          result.tls?.available
+            ? result.tls.isExpired
+              ? 'Wygasł'
+              : result.tls.daysRemaining !== null
+                ? `${result.tls.daysRemaining} d.`
+                : 'OK'
+            : 'Brak'
+        }`,
+      },
+    ];
+
+    doc.roundedRect(leftX, cursorY, pageWidth, kpiH, 4).fillAndStroke(C.slate50, C.slate200);
+    kpis.forEach((kpi, idx) => {
+      const cellX = leftX + idx * kpiW + 10;
+      if (idx > 0) {
+        doc
+          .moveTo(leftX + idx * kpiW, cursorY + 9)
+          .lineTo(leftX + idx * kpiW, cursorY + kpiH - 9)
+          .strokeColor(C.slate200)
+          .lineWidth(0.7)
+          .stroke();
+      }
+      drawTextAt(kpi.label, cellX, cursorY + 8, {
+        font: FONT_SANS,
+        size: 7.4,
+        color: C.slate500,
+        width: kpiW - 14,
+      });
+      drawTextAt(kpi.value, cellX, cursorY + 21, {
+        font: FONT_MONO_BOLD,
+        size: 11,
+        color: C.ink,
+        width: kpiW - 14,
+      });
+    });
+    cursorY += kpiH + 12;
+
+    // =========================================================================
+    // HOMEPAGE THUMBNAIL (BROWSER-FRAMED SCREENSHOT)
+    // =========================================================================
+    const thumbBuf = result.thumbnail?.available
+      ? decodeValidatedThumbnailBuffer(result.thumbnail.dataUrl)
+      : null;
+
+    if (thumbBuf) {
+      const frameH = 236;
+      const chromeH = 22;
+      const captionH = 18;
+      ensureSpace(frameH + 8);
+
+      // Outer card
+      doc.roundedRect(leftX, cursorY, pageWidth, frameH, 5).fillAndStroke(C.white, C.slate200);
+
+      // Browser chrome top bar
+      doc.roundedRect(leftX, cursorY, pageWidth, chromeH, 5).fill(C.slate100);
+      doc.rect(leftX, cursorY + chromeH - 4, pageWidth, 4).fill(C.slate100);
+      doc
+        .moveTo(leftX, cursorY + chromeH)
+        .lineTo(leftX + pageWidth, cursorY + chromeH)
+        .strokeColor(C.slate200)
+        .lineWidth(0.6)
+        .stroke();
+
+      // Subtle browser window dots
+      doc.circle(leftX + 12, cursorY + 11, 2.5).fill('#cbd5e1');
+      doc.circle(leftX + 21, cursorY + 11, 2.5).fill('#cbd5e1');
+      doc.circle(leftX + 30, cursorY + 11, 2.5).fill('#cbd5e1');
+
+      drawTextAt(safeStr(result.thumbnail?.capturedUrl || finalUrl, 90), leftX + 42, cursorY + 7, {
+        font: FONT_MONO,
+        size: 7.2,
+        color: C.slate500,
+        width: pageWidth - 130,
+        ellipsis: true,
+        height: 11,
+      });
+
+      const providerLabel = safeStr(result.thumbnail?.provider, 40) || 'Zrzut ekranu';
+      drawTextAt(providerLabel, leftX + pageWidth - 84, cursorY + 7, {
+        font: FONT_SANS_BOLD,
+        size: 7,
+        color: C.slate500,
+        width: 76,
+        align: 'right',
+      });
+
+      // Image container
+      const imgAreaY = cursorY + chromeH + 6;
+      const imgAreaH = frameH - chromeH - captionH - 10;
+      try {
+        doc.image(thumbBuf, leftX + 10, imgAreaY, {
+          fit: [pageWidth - 20, imgAreaH],
+          align: 'center',
+          valign: 'center',
+        });
+      } catch {
+        drawTextAt(
+          'Nie udało się osadzić obrazu miniaturki w dokumencie PDF.',
+          leftX + 12,
+          imgAreaY + 70,
+          { font: FONT_SANS, size: 8.5, color: C.slate500, width: pageWidth - 24, align: 'center' }
+        );
+      }
+
+      // Caption strip
+      const capY = cursorY + frameH - captionH;
+      doc
+        .moveTo(leftX, capY)
+        .lineTo(leftX + pageWidth, capY)
+        .strokeColor(C.slate200)
+        .lineWidth(0.5)
+        .stroke();
+      drawTextAt(
+        `Miniaturka strony głównej · ${safeStr(result.business?.meta?.title || hostname, 95)}`,
+        leftX + 10,
+        capY + 5,
+        {
+          font: FONT_SANS,
+          size: 7.4,
+          color: C.slate500,
+          width: pageWidth - 20,
+          ellipsis: true,
+          height: 10,
+        }
+      );
+
+      cursorY += frameH + 10;
+    }
+
+    // =========================================================================
+    // WARNINGS (Cloudflare/WAF, Circuit Breaker, early stop)
+    // =========================================================================
+    const warnings = safeArr<string>(result.warnings, 12)
+      .map((w) => safeStr(w, 450))
+      .filter(Boolean);
+    if (warnings.length > 0) {
+      const warnText = warnings.map((w) => `• ${w}`).join('\n');
+      const warnH = measureH(warnText, FONT_SANS, 8.1, pageWidth - 22) + 16;
+      ensureSpace(warnH + 6);
+      doc.roundedRect(leftX, cursorY, pageWidth, warnH, 4).fillAndStroke(C.amberBg, C.amberBorder);
+      doc.rect(leftX, cursorY, 3, warnH).fill('#d97706');
+      drawTextAt(warnText, leftX + 12, cursorY + 8, {
+        font: FONT_SANS,
+        size: 8.1,
+        color: C.amberText,
+        width: pageWidth - 22,
+      });
+      cursorY += warnH + 10;
+    }
+
+    // =========================================================================
+    // SECTION 1: BUSINESS, CONTACTS & METADATA
+    // =========================================================================
+    if (!mods || mods.business) {
+      drawSectionHeader('01', 'Dane kontaktowe, firmowe i metadane strony');
+      const biz = result.business;
+
+      drawSubHeading('Identyfikatory firmowe i kontakt');
+      drawKeyValue('NIP', safeArr<string>(biz?.identifiers?.nip).join(', ') || 'Brak wykrytych', {
+        mono: true,
+      });
+      drawKeyValue(
+        'VAT-EU',
+        safeArr<string>(biz?.identifiers?.vatEu).join(', ') || 'Brak wykrytych',
+        { mono: true }
+      );
+      drawKeyValue(
+        'REGON',
+        safeArr<string>(biz?.identifiers?.regon).join(', ') || 'Brak wykrytych',
+        { mono: true }
+      );
+      drawKeyValue('KRS', safeArr<string>(biz?.identifiers?.krs).join(', ') || 'Brak wykrytych', {
+        mono: true,
+      });
+      drawKeyValue(
+        'Numery telefonów',
+        safeArr<string>(biz?.phones).join(', ') || 'Brak wykrytych',
+        { mono: true }
+      );
+      if (safeArr<string>(biz?.addresses).length > 0) {
+        drawKeyValue('Adresy fizyczne', safeArr<string>(biz.addresses).join('  |  '));
+      }
+      if (safeArr<string>(biz?.openingHours).length > 0) {
+        drawKeyValue('Godziny otwarcia', safeArr<string>(biz.openingHours).join('; '));
+      }
+
+      if (biz?.meta) {
+        const rawMetaRows: Array<[string, string, boolean]> = [
+          ['Tytuł (<title>)', biz.meta.title, false],
+          ['Opis (meta description)', biz.meta.description, false],
+          ['Canonical URL', biz.meta.canonical, true],
+          [
+            'Język / Generator',
+            [biz.meta.language, biz.meta.generator].filter(Boolean).join(' · '),
+            false,
+          ],
+          [
+            'OpenGraph (site / title)',
+            [biz.meta.ogSiteName, biz.meta.ogTitle].filter(Boolean).join(' — '),
+            false,
+          ],
+          [
+            'Twitter Card / Site',
+            [biz.meta.twitterCard, biz.meta.twitterSite].filter(Boolean).join(' · '),
+            false,
+          ],
+        ];
+        const metaRows = rawMetaRows.filter((r) => Boolean(safeStr(r[1])));
+        if (metaRows.length > 0) {
+          drawSubHeading('Metadane strony (HTML / OpenGraph)');
+          for (const [k, v, mono] of metaRows) {
+            drawKeyValue(k, v, { mono });
+          }
+        }
+      }
+
+      const socials = safeArr(biz?.socialLinks, 40);
+      if (socials.length > 0) {
+        drawSubHeading(`Profile społecznościowe (${socials.length})`);
+        drawBulletList(
+          socials.map((s) => `${safeStr(s.platform, 40)}: ${safeStr(s.url, 220)}`),
+          true
+        );
+      }
+
+      const feeds = safeArr(biz?.feeds, 15);
+      if (feeds.length > 0) {
+        drawSubHeading(`Kanały RSS / Atom (${feeds.length})`);
+        drawBulletList(
+          feeds.map((f) => `${safeStr(f.title || f.type, 50)}: ${safeStr(f.url, 220)}`),
+          true
+        );
+      }
+
+      const schemas = safeArr(biz?.schemaEntities, 20);
+      if (schemas.length > 0) {
+        drawSubHeading(`Dane strukturalne Schema.org (${schemas.length})`);
+        drawBulletList(
+          schemas.map(
+            (e) =>
+              `[${safeStr(e.type, 40)}] ${safeStr(e.name, 90)}${e.url ? ` — ${safeStr(e.url, 140)}` : ''}`
+          )
+        );
+      }
+    }
+
+    // =========================================================================
+    // SECTION 2: PUBLIC REGISTRIES (VAT MF, KRS, VIES)
+    // =========================================================================
+    if (!mods || mods.registries) {
+      drawSectionHeader('02', 'Publiczne rejestry firmowe (Biała Lista VAT MF, KRS, EU VIES)');
+      const reg = result.registries;
+      const vatList = safeArr(reg?.vatList, 15);
+      const krsList = safeArr(reg?.krsList, 15);
+      const viesList = safeArr(reg?.viesList, 15);
+      const regNotes = safeArr<string>(reg?.notes, 10);
+
+      if (vatList.length === 0 && krsList.length === 0 && viesList.length === 0) {
+        drawMutedNote(
+          regNotes.length > 0
+            ? regNotes.join(' ')
+            : 'Brak danych zweryfikowanych w publicznych rejestrach firmowych.'
+        );
+      } else {
+        if (vatList.length > 0) {
+          drawSubHeading(`Biała Lista podatników VAT MF (${vatList.length})`);
+          for (const v of vatList) {
+            drawKeyValue('Nazwa podmiotu', v.name);
+            drawKeyValue('NIP', v.nip, {
+              mono: true,
+              badge: {
+                text: safeStr(v.statusVat, 24) || 'VAT',
+                tone: /czynny/i.test(v.statusVat || '') ? 'emerald' : 'amber',
+              },
+            });
+            drawKeyValue(
+              'REGON / KRS',
+              `REGON: ${safeStr(v.regon, 20) || '—'}  |  KRS: ${safeStr(v.krs, 20) || '—'}`,
+              { mono: true }
+            );
+            drawKeyValue('Adres siedziby', v.address);
+            drawKeyValue(
+              'Rejestracja / Rachunki',
+              `Data: ${safeStr(v.registrationDate, 30) || '—'}  |  Rachunki bankowe: ${v.accountNumbersCount ?? 0}`
+            );
+          }
+        }
+
+        if (krsList.length > 0) {
+          drawSubHeading(`Krajowy Rejestr Sądowy — KRS (${krsList.length})`);
+          for (const k of krsList) {
+            drawKeyValue(
+              'Nazwa / Forma prawna',
+              `${safeStr(k.name, 180)}${k.legalForm ? ` (${safeStr(k.legalForm, 80)})` : ''}`
+            );
+            drawKeyValue(
+              'KRS / NIP / REGON',
+              `KRS: ${safeStr(k.krs, 20)}  |  NIP: ${safeStr(k.nip, 20) || '—'}  |  REGON: ${safeStr(k.regon, 20) || '—'}`,
+              { mono: true }
+            );
+            drawKeyValue('Adres', k.address);
+            if (k.shareCapital) drawKeyValue('Kapitał zakładowy', k.shareCapital);
+            if (k.mainPkd) drawKeyValue('Główne PKD', k.mainPkd);
+            const reps = safeArr(k.representatives, 15);
+            if (reps.length > 0) {
+              drawKeyValue(
+                'Reprezentacja / Zarząd',
+                reps.map((r) => `${safeStr(r.name, 70)} (${safeStr(r.role, 50)})`).join('; ')
+              );
+            }
+          }
+        }
+
+        if (viesList.length > 0) {
+          drawSubHeading(`EU VIES (${viesList.length})`);
+          for (const v of viesList) {
+            drawKeyValue('VAT-EU', v.vatCode, {
+              mono: true,
+              badge: {
+                text: v.valid ? 'AKTYWNY' : 'NIEAKTYWNY',
+                tone: v.valid ? 'emerald' : 'red',
+              },
+            });
+            if (v.name) drawKeyValue('Nazwa', v.name);
+            if (v.address) drawKeyValue('Adres', v.address);
+          }
+        }
+
+        if (regNotes.length > 0) {
+          drawMutedNote(`Uwagi rejestrów: ${regNotes.join(' ')}`);
+        }
+      }
+    }
+
+    // =========================================================================
+    // SECTION 3: PUBLIC FILES, WAYBACK & ECOSYSTEM
+    // =========================================================================
+    if (!mods || mods.publicFiles || mods.wayback || mods.ecosystem) {
+      drawSectionHeader('03', 'Pliki publiczne, archiwum Wayback Machine i ekosystem');
+
+      if (!mods || mods.publicFiles) {
+        const files = safeArr(result.publicFiles, 15);
+        if (files.length > 0) {
+          drawSubHeading('Standardowe pliki publiczne');
+          for (const f of files) {
+            const extra = f.sitemapUrlCount ? `${f.sitemapUrlCount} URL · ` : '';
+            drawKeyValue(safeStr(f.name, 40), `${extra}${safeStr(f.summary, 180)}`, {
+              badge: {
+                text: f.found
+                  ? `HTTP ${f.statusCode ?? 200}`
+                  : f.statusCode
+                    ? `BRAK (${f.statusCode})`
+                    : 'BRAK',
+                tone: f.found ? 'emerald' : 'neutral',
+              },
+            });
+          }
+        }
+      }
+
+      if (!mods || mods.wayback) {
+        drawSubHeading('Historia witryny (Wayback Machine)');
+        const wb = result.wayback;
+        if (wb?.available) {
+          drawKeyValue('Najstarsza migawka', wb.firstSnapshotDate || '—', { mono: true });
+          drawKeyValue('Najnowsza migawka', wb.latestSnapshotDate || '—', { mono: true });
+          drawKeyValue('Kalendarz archiwum', wb.calendarUrl, { mono: true });
+        } else {
+          drawMutedNote(wb?.note || 'Brak dostępnych migawek w Internet Archive.');
+        }
+      }
+
+      if (!mods || mods.ecosystem) {
+        const eco = result.ecosystem;
+        drawSubHeading('Aplikacje mobilne, BIMI i zasoby zewnętrzne');
+        if (safeArr<string>(eco?.iosAppIds).length > 0) {
+          drawKeyValue('Aplikacje iOS (.well-known)', eco.iosAppIds.join(', '), { mono: true });
+        }
+        if (safeArr<string>(eco?.androidPackages).length > 0) {
+          drawKeyValue('Pakiety Android (.well-known)', eco.androidPackages.join(', '), {
+            mono: true,
+          });
+        }
+        drawKeyValue(
+          'Rekord DNS BIMI',
+          eco?.bimi?.found ? eco.bimi.record : 'Brak opublikowanego rekordu BIMI',
+          {
+            mono: Boolean(eco?.bimi?.found),
+            badge: {
+              text: eco?.bimi?.found ? 'OBECNY' : 'BRAK',
+              tone: eco?.bimi?.found ? 'emerald' : 'neutral',
+            },
+          }
+        );
+        const tp = safeArr(eco?.thirdPartyDomains, 35);
+        if (tp.length > 0) {
+          drawKeyValue(
+            `Domeny zewnętrzne (${tp.length})`,
+            tp
+              .slice(0, 24)
+              .map((d) => `${safeStr(d.hostname, 60)} (${safeStr(d.category, 30)}, ×${d.count})`)
+              .join('; ')
+          );
+        }
+      }
+    }
+
+    // =========================================================================
+    // SECTION 4: HTTP HEADERS, TECHNOLOGIES & COOKIES
+    // =========================================================================
+    if (!mods || mods.httpAndTech) {
+      drawSectionHeader('04', 'Nagłówki HTTP, stos technologiczny i ciasteczka');
+      const ht = result.httpAndTech;
+
+      drawKeyValue('Kod odpowiedzi HTTP', ht?.statusCode ? String(ht.statusCode) : '—', {
+        mono: true,
+        badge: ht?.statusCode
+          ? {
+              text: `HTTP ${ht.statusCode}`,
+              tone: ht.statusCode < 400 ? 'emerald' : 'amber',
+            }
+          : undefined,
+      });
+
+      const redirects = safeArr(ht?.redirectChain, 10);
+      if (redirects.length > 0) {
+        drawKeyValue(
+          'Łańcuch przekierowań',
+          redirects
+            .map((r) => `[${r.status}] ${safeStr(r.from, 90)} -> ${safeStr(r.to, 90)}`)
+            .join('  |  '),
+          { mono: true }
+        );
+      }
+
+      const srvHeaders = safeArr(ht?.serverHeaders, 20);
+      if (srvHeaders.length > 0) {
+        drawSubHeading('Nagłówki serwera i odpowiedzi');
+        for (const h of srvHeaders) {
+          drawKeyValue(safeStr(h.name, 50), safeStr(h.value, 220), { mono: true });
+        }
+      }
+
+      const secList = safeArr(ht?.securityHeaders, 16);
+      if (secList.length > 0) {
+        drawSubHeading('Audyt nagłówków bezpieczeństwa');
+        for (const h of secList) {
+          drawKeyValue(
+            safeStr(h.name, 50),
+            h.present ? safeStr(h.value, 200) : safeStr(h.description, 150),
+            {
+              mono: h.present,
+              badge: {
+                text: h.present ? 'OBECNY' : 'BRAK',
+                tone: h.present ? 'emerald' : 'amber',
+              },
+            }
+          );
+        }
+      }
+
+      const techs = safeArr(ht?.technologies, 35);
+      if (techs.length > 0) {
+        drawSubHeading(`Wykryte technologie (${techs.length})`);
+        drawBulletList(
+          techs.map(
+            (t) =>
+              `${safeStr(t.name, 55)} [${safeStr(t.category, 35)}]${
+                t.evidence ? ` — ${safeStr(t.evidence, 110)}` : ''
+              }`
+          )
+        );
+      }
+
+      const cookies = safeArr(ht?.cookies, 25);
+      if (cookies.length > 0) {
+        drawSubHeading(`Ciasteczka Set-Cookie (${cookies.length})`);
+        drawBulletList(
+          cookies.map((c) => {
+            const flags = [
+              c.httpOnly ? 'HttpOnly' : 'bez HttpOnly',
+              c.secure ? 'Secure' : 'bez Secure',
+              c.sameSite ? `SameSite=${safeStr(c.sameSite, 20)}` : 'brak SameSite',
+            ].join(', ');
+            return `${safeStr(c.name, 55)} (${flags})`;
+          }),
+          true
+        );
+      }
+    }
+
+    // =========================================================================
+    // SECTION 5: DNS, RDAP/WHOIS, NETWORK IP/ASN & TLS
+    // =========================================================================
+    if (!mods || mods.dns || mods.rdapDomain || mods.network || mods.tls) {
+      drawSectionHeader('05', 'Infrastruktura: DNS, RDAP/WHOIS, IP/ASN oraz SSL/TLS');
+
+      if (!mods || mods.dns) {
+        const d = result.dns;
+        drawSubHeading('Rekordy DNS i zabezpieczenia poczty');
+        drawKeyValue('Rekordy A (IPv4)', safeArr<string>(d?.a).join(', ') || 'Brak', {
+          mono: true,
+        });
+        if (safeArr<string>(d?.aaaa).length > 0) {
+          drawKeyValue('Rekordy AAAA (IPv6)', d.aaaa.join(', '), { mono: true });
+        }
+        if (safeArr<string>(d?.cname).length > 0) {
+          drawKeyValue('CNAME', d.cname.join(', '), { mono: true });
+        }
+        const mxList = safeArr(d?.mx, 16);
+        drawKeyValue(
+          'Serwery poczty (MX)',
+          mxList.length > 0
+            ? mxList.map((m) => `${m.priority} ${safeStr(m.exchange, 90)}`).join('; ')
+            : 'Brak',
+          { mono: true }
+        );
+        if (d?.mailProviderHint) drawKeyValue('Rozpoznany dostawca poczty', d.mailProviderHint);
+        drawKeyValue('Serwery nazw (NS)', safeArr<string>(d?.ns).join(', ') || 'Brak', {
+          mono: true,
+        });
+        drawKeyValue('SPF', d?.spf || 'Brak rekordu SPF', {
+          mono: true,
+          badge: { text: d?.spf ? 'OBECNY' : 'BRAK', tone: d?.spf ? 'emerald' : 'amber' },
+        });
+        drawKeyValue(
+          'DMARC',
+          d?.dmarc?.record
+            ? `${d.dmarc.record} (polityka: ${d.dmarc.policy || '—'})`
+            : 'Brak rekordu DMARC',
+          {
+            mono: true,
+            badge: {
+              text: d?.dmarc?.record ? 'OBECNY' : 'BRAK',
+              tone: d?.dmarc?.record ? 'emerald' : 'amber',
+            },
+          }
+        );
+        if (safeArr<string>(d?.caa).length > 0) {
+          drawKeyValue('CAA', d.caa.join('; '), { mono: true });
+        }
+        if (safeArr<string>(d?.verificationTokens).length > 0) {
+          drawKeyValue(
+            'Tokeny weryfikacyjne TXT',
+            d.verificationTokens.slice(0, 10).join('; '),
+            { mono: true }
+          );
+        }
+      }
+
+      if (!mods || mods.rdapDomain) {
+        const rd = result.rdapDomain;
+        drawSubHeading('RDAP / WHOIS domeny');
+        if (rd?.available) {
+          drawKeyValue('Domena', rd.domainName, { mono: true });
+          drawKeyValue('Rejestrator', rd.registrar || '—');
+          if (rd.organization) drawKeyValue('Abonent / Organizacja', rd.organization);
+          drawKeyValue('Data rejestracji', formatDatePl(rd.createdAt));
+          drawKeyValue('Ostatnia aktualizacja', formatDatePl(rd.updatedAt));
+          drawKeyValue('Data wygaśnięcia', formatDatePl(rd.expiresAt));
+          drawKeyValue(
+            'DNSSEC',
+            rd.dnssecSigned === true
+              ? 'Domena podpisana DNSSEC'
+              : rd.dnssecSigned === false
+                ? 'Brak podpisu DNSSEC'
+                : 'Nieznany',
+            {
+              badge:
+                rd.dnssecSigned !== null
+                  ? {
+                      text: rd.dnssecSigned ? 'TAK' : 'NIE',
+                      tone: rd.dnssecSigned ? 'emerald' : 'neutral',
+                    }
+                  : undefined,
+            }
+          );
+          if (safeArr<string>(rd.statuses).length > 0) {
+            drawKeyValue('Statusy domeny', rd.statuses.join(', '), { mono: true });
+          }
+        } else {
+          drawMutedNote(rd?.note || 'Dane RDAP niedostępne dla tej domeny.');
+        }
+      }
+
+      if (!mods || mods.network) {
+        const net = result.network;
+        drawSubHeading('Sieć IP, ASN i Reverse DNS (PTR)');
+        drawKeyValue('Główny adres IP', net?.primaryIp || '—', { mono: true });
+        if (net?.asn || net?.asnOrg) {
+          drawKeyValue('ASN / Operator', [net.asn, net.asnOrg].filter(Boolean).join(' — '), {
+            mono: true,
+          });
+        }
+        if (net?.bgpPrefix || net?.cidr) {
+          drawKeyValue(
+            'Prefiks BGP / CIDR',
+            [net.bgpPrefix, net.cidr].filter(Boolean).join(' · '),
+            { mono: true }
+          );
+        }
+        if (net?.country || net?.registry) {
+          drawKeyValue('Kraj / Rejestr RIR', [net.country, net.registry].filter(Boolean).join(' · '));
+        }
+        if (safeArr<string>(net?.ptrRecords).length > 0) {
+          drawKeyValue('Reverse DNS (PTR)', net.ptrRecords.join(', '), { mono: true });
+        }
+      }
+
+      if (!mods || mods.tls) {
+        const t = result.tls;
+        drawSubHeading('Certyfikat SSL/TLS');
+        if (t?.available) {
+          drawKeyValue(
+            'Status ważności',
+            t.isExpired
+              ? 'Certyfikat wygasł'
+              : t.daysRemaining !== null
+                ? `Pozostało ${t.daysRemaining} dni`
+                : 'Certyfikat poprawny',
+            {
+              badge: {
+                text: t.isExpired ? 'WYGASŁ' : 'AKTYWNY',
+                tone: t.isExpired ? 'red' : 'emerald',
+              },
+            }
+          );
+          drawKeyValue('Podmiot (CN / Org)', [t.subjectCn, t.subjectOrg].filter(Boolean).join(' · '), {
+            mono: true,
+          });
+          drawKeyValue('Wystawca (Issuer)', [t.issuerCn, t.issuerOrg].filter(Boolean).join(' · '));
+          drawKeyValue('Okres ważności', `${formatDatePl(t.validFrom)}  —  ${formatDatePl(t.validTo)}`);
+          drawKeyValue('Protokół / Szyfr', [t.protocol, t.cipher].filter(Boolean).join(' · '), {
+            mono: true,
+          });
+          if (t.fingerprint256) drawKeyValue('Odcisk SHA-256', t.fingerprint256, { mono: true });
+          const sanList = safeArr<string>(t.san, 45);
+          if (sanList.length > 0) {
+            drawKeyValue(
+              `Domeny SAN (${t.sanTotalCount || sanList.length})`,
+              sanList.slice(0, 36).join(', ') +
+                (t.sanTotalCount > 36 ? ` … (+${t.sanTotalCount - 36} więcej)` : ''),
+              { mono: true }
+            );
+          }
+        } else {
+          drawMutedNote(t?.error || 'Brak dostępnego certyfikatu TLS.');
+        }
+      }
+    }
+
+    // =========================================================================
+    // SECTION 6: SUBDOMAINS (CT) — CLEAN 3-COLUMN GRID
+    // =========================================================================
+    if (!mods || mods.ctSubdomains) {
+      const ct = result.ctSubdomains;
+      const subs = safeArr<string>(ct?.subdomains, 240);
+      drawSectionHeader(
+        '06',
+        `Subdomeny z Certificate Transparency (${ct?.totalUniqueSubdomains ?? subs.length})`
+      );
+      if (ct?.available && subs.length > 0) {
+        if (ct.earliestCertDate || ct.latestCertDate) {
+          drawKeyValue(
+            'Zakres certyfikatów',
+            `${formatDatePl(ct.earliestCertDate)} — ${formatDatePl(ct.latestCertDate)} (łącznie certyfikatów: ${ct.totalCertificates ?? 0})`
+          );
+          cursorY += 4;
+        }
+        const displayed = subs.slice(0, 150);
+        const cols = 3;
+        const colW = (pageWidth - 16) / cols;
+        for (let idx = 0; idx < displayed.length; idx += cols) {
+          const rowSlice = displayed.slice(idx, idx + cols);
+          const rowH = 14;
+          ensureSpace(rowH);
+          if ((idx / cols) % 2 === 1) {
+            doc.rect(leftX, cursorY, pageWidth, rowH).fill(C.slate50);
+          }
+          rowSlice.forEach((sub, colIdx) => {
+            drawTextAt(safeStr(sub, 42), leftX + 4 + colIdx * (colW + 4), cursorY + 3, {
+              font: FONT_MONO,
+              size: 7.3,
+              color: C.slate700,
+              width: colW - 4,
+              ellipsis: true,
+              height: 10,
+            });
+          });
+          cursorY += rowH;
+        }
+        if (subs.length > displayed.length) {
+          drawMutedNote(
+            `Wyświetlono ${displayed.length} z ${subs.length} unikalnych subdomen (pełna lista dostępna w eksporcie JSON).`
+          );
+        }
+      } else {
+        drawMutedNote(ct?.note || 'Nie znaleziono subdomen w logach Certificate Transparency.');
+      }
+    }
+
+    // =========================================================================
+    // SECTION 7: SCANNED SUBPAGES — CLEAN COMPACT TABLE
+    // =========================================================================
+    const scannedPages = safeArr(result.pagesScanned, 120);
+    if (scannedPages.length > 0) {
+      drawSectionHeader('07', `Przeskanowane strony (${scannedPages.length})`);
+      if (result.diagnostics) {
+        const dg = result.diagnostics;
+        const diagParts = [
+          dg.robotsChecked ? `robots.txt: ${dg.robotsFound ? 'respektowany' : 'brak'}` : null,
+          dg.robotsBlockedCount > 0 ? `pominięte przez robots: ${dg.robotsBlockedCount}` : null,
+          dg.retriesPerformed > 0 ? `ponowienia 429/503: ${dg.retriesPerformed}` : null,
+          dg.circuitBreakerTripped ? 'Circuit Breaker aktywowany' : null,
+        ].filter(Boolean);
+        if (diagParts.length > 0) {
+          drawMutedNote(`Diagnostyka crawlera: ${diagParts.join(' · ')}`);
+        }
+      }
+
+      // Table header
+      ensureSpace(34);
+      const thH = 18;
+      doc.rect(leftX, cursorY, pageWidth, thH).fill(C.slate100);
+      drawTextAt('STATUS', leftX + 6, cursorY + 5, {
+        font: FONT_SANS_BOLD,
+        size: 7.2,
+        color: C.slate500,
+        width: 44,
+      });
+      drawTextAt('ADRES URL', leftX + 54, cursorY + 5, {
+        font: FONT_SANS_BOLD,
+        size: 7.2,
+        color: C.slate500,
+        width: pageWidth - 118,
+      });
+      drawTextAt('NOWE DANE', leftX + pageWidth - 62, cursorY + 5, {
+        font: FONT_SANS_BOLD,
+        size: 7.2,
+        color: C.slate500,
+        width: 56,
+        align: 'right',
+      });
+      cursorY += thH;
+
+      const shownPages = scannedPages.slice(0, 80);
+      shownPages.forEach((p, idx) => {
+        const urlStr = safeStr(p.url, 115);
+        const rowH = 16;
+        ensureSpace(rowH);
+        if (idx % 2 === 1) {
+          doc.rect(leftX, cursorY, pageWidth, rowH).fill(C.slate50);
+        }
+        drawTextAt(p.status === 'ok' ? 'OK' : 'BŁĄD', leftX + 6, cursorY + 4, {
+          font: FONT_SANS_BOLD,
+          size: 7.3,
+          color: p.status === 'ok' ? C.emerald : C.amberText,
+          width: 44,
+        });
+        drawTextAt(urlStr, leftX + 54, cursorY + 4, {
+          font: FONT_MONO,
+          size: 7.3,
+          color: C.slate700,
+          width: pageWidth - 118,
+          ellipsis: true,
+          height: 11,
+        });
+        drawTextAt(p.emailsFound > 0 ? `+${p.emailsFound}` : '0', leftX + pageWidth - 62, cursorY + 4, {
+          font: FONT_MONO,
+          size: 7.3,
+          color: C.slate700,
+          width: 56,
+          align: 'right',
+        });
+        cursorY += rowH;
+        doc
+          .moveTo(leftX, cursorY)
+          .lineTo(leftX + pageWidth, cursorY)
+          .strokeColor('#eef2f6')
+          .lineWidth(0.5)
+          .stroke();
+      });
+
+      if (scannedPages.length > shownPages.length) {
+        drawMutedNote(
+          `Wyświetlono ${shownPages.length} z ${scannedPages.length} przeskanowanych stron.`
+        );
+      }
+    }
+
+    // =========================================================================
+    // PAGE FOOTERS — ZERO-OVERFLOW SAFE (NEVER SPAWNS BLANK PAGES!)
+    // =========================================================================
+    const range = doc.bufferedPageRange();
+    const totalPages = range.count;
+    for (let i = range.start; i < range.start + totalPages; i += 1) {
+      doc.switchToPage(i);
+      const prevBottom = doc.page.margins.bottom;
+      doc.page.margins.bottom = 0;
+
+      const footerY = doc.page.height - 28;
+      doc
+        .moveTo(leftX, footerY - 6)
+        .lineTo(leftX + pageWidth, footerY - 6)
+        .strokeColor(C.slate200)
+        .lineWidth(0.6)
+        .stroke();
+
+      doc
+        .font(FONT_SANS)
+        .fontSize(7.4)
+        .fillColor(C.slate500)
+        .text(`Adresownik · Raport rekonesansu: ${hostname}`, leftX, footerY, {
+          width: pageWidth * 0.68,
+          lineBreak: false,
+        });
+
+      doc
+        .font(FONT_MONO)
+        .fontSize(7.4)
+        .fillColor(C.slate500)
+        .text(`Strona ${i + 1} z ${totalPages}`, leftX + pageWidth * 0.68, footerY, {
+          width: pageWidth * 0.32,
+          align: 'right',
+          lineBreak: false,
+        });
+
+      doc.page.margins.bottom = prevBottom;
+    }
+
+    doc.end();
+  });
+}

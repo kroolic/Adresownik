@@ -120,7 +120,7 @@ export function triggerFileDownload(content: string, filename: string, mimeType:
   setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 }
 
-export function buildExportFilename(siteName: string, ext: 'csv' | 'json'): string {
+export function buildExportFilename(siteName: string, ext: 'csv' | 'json' | 'pdf'): string {
   const slug = (siteName || 'adresy')
     .toLowerCase()
     .normalize('NFD')

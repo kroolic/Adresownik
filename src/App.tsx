@@ -22,6 +22,7 @@ import {
   CrawlerSettingsPanel,
 } from './components/CrawlerSettingsPanel.tsx';
 import { HistoryView } from './components/HistoryView.tsx';
+import { countEnabledReconModules } from './components/ReconConfigPanel.tsx';
 import { ReconView } from './components/ReconView.tsx';
 import { type ActiveView, Sidebar } from './components/Sidebar.tsx';
 import { SiteFileModal } from './components/SiteFileModal.tsx';
@@ -32,8 +33,10 @@ import {
   type ExtractionProgress,
   type ExtractionResult,
   type ExtractionStreamEvent,
+  type ReconConfig,
   type ReconProgress,
   type ReconStreamEvent,
+  type SavedReconRecord,
   type SavedScanRecord,
   type SiteFileInspectionResult,
   type SiteFileKind,
@@ -49,12 +52,19 @@ import {
 } from './utils/export.ts';
 import {
   collectDomainCrawlState,
+  collectReconDomainState,
   loadCrawlerConfig,
+  loadReconConfig,
+  loadReconHistory,
   loadScanHistory,
+  mergeDomainReconResults,
   mergeExtractionResults,
+  normalizeDomainKey,
   saveCrawlerConfig,
+  saveReconConfig,
   saveScanHistory,
   updateRecordContacts,
+  upsertReconRecord,
   upsertScanRecord,
 } from './utils/storage.ts';
 
@@ -111,16 +121,28 @@ export default function App() {
   const [siteFileData, setSiteFileData] = useState<SiteFileInspectionResult | null>(null);
 
   const [reconUrlInput, setReconUrlInput] = useState('');
+  const [reconConfig, setReconConfig] = useState<ReconConfig>(() => loadReconConfig());
+  const [reconCrawlSubpages, setReconCrawlSubpages] = useState(true);
+  const [reconMaxSubpagesInput, setReconMaxSubpagesInput] = useState('30');
+  const [reconSkipVisited, setReconSkipVisited] = useState(true);
+  const [reconHistory, setReconHistory] = useState<SavedReconRecord[]>(() => loadReconHistory());
   const [reconResult, setReconResult] = useState<DomainReconResult | null>(null);
   const [reconLoading, setReconLoading] = useState(false);
+  const [reconPdfLoading, setReconPdfLoading] = useState(false);
   const [reconProgress, setReconProgress] = useState<ReconProgress | null>(null);
   const [reconError, setReconError] = useState<string | null>(null);
+
+  const handleReconConfigChange = (next: ReconConfig) => {
+    setReconConfig(next);
+    saveReconConfig(next);
+  };
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const siteFileAbortRef = useRef<AbortController | null>(null);
   const reconAbortRef = useRef<AbortController | null>(null);
   const siteFileCacheRef = useRef<Map<string, SiteFileInspectionResult>>(new Map());
   const latestPartialRef = useRef<ExtractionResult | null>(null);
+  const latestReconPartialRef = useRef<DomainReconResult | null>(null);
 
   useEffect(() => {
     return () => {
@@ -136,10 +158,20 @@ export default function App() {
     return Math.min(MAX_SUBPAGES_LIMIT, n);
   }, [maxSubpagesInput]);
 
+  const parsedReconSubpages = useMemo(() => {
+    const n = parseInt(reconMaxSubpagesInput, 10);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return Math.min(MAX_SUBPAGES_LIMIT, n);
+  }, [reconMaxSubpagesInput]);
+
   // Detect whether the typed domain already has previously scanned pages in history
   const existingDomainState = useMemo(() => {
     return collectDomainCrawlState(history, urlInput);
   }, [history, urlInput]);
+
+  const existingReconDomainState = useMemo(() => {
+    return collectReconDomainState(reconHistory, reconUrlInput);
+  }, [reconHistory, reconUrlInput]);
 
   const stats = useMemo(() => {
     if (!currentResult) return null;
@@ -467,14 +499,42 @@ export default function App() {
     }
   };
 
+  const handleDownloadReconPdf = async (report: DomainReconResult | null) => {
+    if (!report || reconPdfLoading) return;
+    setReconPdfLoading(true);
+    setReconError(null);
+    try {
+      const response = await fetch('/api/recon-pdf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ result: report }),
+      });
+
+      if (!response.ok) {
+        const errPayload = (await response.json().catch(() => ({}))) as { error?: string };
+        setReconError(errPayload.error || 'Nie udało się wygenerować raportu PDF.');
+        return;
+      }
+
+      const blob = await response.blob();
+      const downloadUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = buildExportFilename(`rekonesans-${report.hostname}`, 'pdf');
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(downloadUrl);
+    } catch {
+      setReconError('Brak połączenia z serwerem podczas generowania pliku PDF.');
+    } finally {
+      setReconPdfLoading(false);
+    }
+  };
+
   const handleTopBarExport = () => {
     if (activeView === 'recon') {
-      if (!reconResult) return;
-      triggerFileDownload(
-        JSON.stringify(reconResult, null, 2),
-        buildExportFilename(`rekonesans-${reconResult.hostname}`, 'json'),
-        'application/json;charset=utf-8;'
-      );
+      void handleDownloadReconPdf(reconResult);
       return;
     }
     if (!currentResult || currentResult.contacts.length === 0) return;
@@ -494,29 +554,126 @@ export default function App() {
     setActiveView(nextView);
   };
 
-  const handleRunRecon = async (rawTarget: string) => {
+  const commitReconResult = (result: DomainReconResult, replaceRecordId?: string | null) => {
+    setReconHistory((prev) => {
+      const { records } = upsertReconRecord(prev, result, replaceRecordId);
+      return records;
+    });
+    setReconResult(result);
+  };
+
+  const handleReconCustomSubpageChange = (rawValue: string) => {
+    if (rawValue === '') {
+      setReconMaxSubpagesInput('');
+      return;
+    }
+    const digitsOnly = rawValue.replace(/[^\d]/g, '');
+    if (!digitsOnly) {
+      setReconMaxSubpagesInput('');
+      return;
+    }
+    const clamped = Math.min(MAX_SUBPAGES_LIMIT, parseInt(digitsOnly, 10));
+    setReconMaxSubpagesInput(String(clamped));
+  };
+
+  const handleRunRecon = async (
+    rawTarget: string,
+    opts?: {
+      crawl?: boolean;
+      maxSubpages?: number;
+      skipVisitedOverride?: boolean;
+    }
+  ) => {
     const target = rawTarget.trim();
     if (!target) {
       setReconError('Wpisz adres WWW domeny, którą chcesz sprawdzić.');
       return;
     }
 
+    const enabledCount = countEnabledReconModules(reconConfig);
+    if (enabledCount === 0) {
+      setReconError('Przełącz przynajmniej jedną opcję rekonesansu na TAK.');
+      return;
+    }
+
+    const effectiveCrawl = opts?.crawl !== undefined ? opts.crawl : reconCrawlSubpages;
+    const effectiveMax = effectiveCrawl
+      ? Math.max(
+          0,
+          Math.min(
+            MAX_SUBPAGES_LIMIT,
+            opts?.maxSubpages !== undefined ? opts.maxSubpages : parsedReconSubpages
+          )
+        )
+      : 0;
+    const effectiveSkipVisited =
+      opts?.skipVisitedOverride !== undefined ? opts.skipVisitedOverride : reconSkipVisited;
+
+    const domainState = effectiveSkipVisited
+      ? collectReconDomainState(reconHistory, target)
+      : { baseRecord: null, visitedUrls: [], pendingUrls: [] };
+
+    const baseRecord = domainState.baseRecord;
+    const isResuming = Boolean(effectiveSkipVisited && baseRecord);
+
+    // When resuming an existing domain with a pending subpage queue, avoid re-running already completed
+    // external OSINT modules unless the user newly turned them on — focus on crawling the next subpage batch!
+    let effectiveReconConfig: ReconConfig = reconConfig;
+    if (isResuming && baseRecord && effectiveCrawl && domainState.pendingUrls.length > 0) {
+      const prevMods = baseRecord.result.enabledModules;
+      const continuationConfig: ReconConfig = {
+        screenshot: reconConfig.screenshot && !prevMods.screenshot,
+        business: reconConfig.business,
+        registries: reconConfig.registries,
+        publicFiles: reconConfig.publicFiles && !prevMods.publicFiles,
+        httpAndTech: reconConfig.httpAndTech && !prevMods.httpAndTech,
+        dns: reconConfig.dns && !prevMods.dns,
+        tls: reconConfig.tls && !prevMods.tls,
+        rdapDomain: reconConfig.rdapDomain && !prevMods.rdapDomain,
+        network: reconConfig.network && !prevMods.network,
+        ctSubdomains: reconConfig.ctSubdomains && !prevMods.ctSubdomains,
+        wayback: reconConfig.wayback && !prevMods.wayback,
+        ecosystem: reconConfig.ecosystem && !prevMods.ecosystem,
+      };
+      if (countEnabledReconModules(continuationConfig) > 0) {
+        effectiveReconConfig = continuationConfig;
+      }
+    }
+
+    const effectiveEnabledCount = countEnabledReconModules(effectiveReconConfig);
+
     reconAbortRef.current?.abort();
     const controller = new AbortController();
     reconAbortRef.current = controller;
+    latestReconPartialRef.current = isResuming && baseRecord ? baseRecord.result : null;
 
     setReconLoading(true);
     setReconError(null);
+    if (isResuming && baseRecord) {
+      setReconResult(baseRecord.result);
+    }
+
     setReconProgress({
       completedSteps: 0,
-      totalSteps: 10,
+      totalSteps: effectiveEnabledCount,
       percent: 5,
-      currentStepLabel: 'Łączenie z domeną i uruchamianie pasywnego rekonesansu...',
+      currentStepLabel:
+        isResuming && domainState.pendingUrls.length > 0
+          ? 'Wznawianie przeszukiwania kolejnej serii podstron...'
+          : 'Łączenie z domeną i uruchamianie wybranych modułów...',
       completedLabels: [],
       elapsedMs: 0,
+      crawlQueueSize: domainState.pendingUrls.length,
     });
 
     let receivedDone = false;
+
+    const combineWithBase = (incoming: DomainReconResult): DomainReconResult => {
+      if (isResuming && baseRecord) {
+        return mergeDomainReconResults(baseRecord.result, incoming);
+      }
+      return incoming;
+    };
 
     try {
       const response = await fetch('/api/recon-stream', {
@@ -526,6 +683,12 @@ export default function App() {
         body: JSON.stringify({
           url: target,
           userAgent: crawlerConfig.customUserAgentEnabled ? crawlerConfig.userAgent : undefined,
+          config: effectiveReconConfig,
+          crawlSubpages: effectiveCrawl,
+          maxSubpages: effectiveMax,
+          excludeUrls: effectiveSkipVisited ? domainState.visitedUrls : [],
+          seedUrls: effectiveSkipVisited ? domainState.pendingUrls : [],
+          crawlerConfig,
         }),
       });
 
@@ -564,9 +727,15 @@ export default function App() {
 
           if (event.type === 'progress') {
             setReconProgress(event.progress);
+            if (event.partialResult) {
+              const combined = combineWithBase(event.partialResult);
+              latestReconPartialRef.current = combined;
+              setReconResult(combined);
+            }
           } else if (event.type === 'done') {
             receivedDone = true;
-            setReconResult(event.result);
+            const combined = combineWithBase(event.result);
+            commitReconResult(combined, isResuming && baseRecord ? baseRecord.id : null);
           } else if (event.type === 'error') {
             setReconError(event.error);
           }
@@ -578,7 +747,9 @@ export default function App() {
         try {
           const event = JSON.parse(trailing) as ReconStreamEvent;
           if (event.type === 'done') {
-            setReconResult(event.result);
+            receivedDone = true;
+            const combined = combineWithBase(event.result);
+            commitReconResult(combined, isResuming && baseRecord ? baseRecord.id : null);
           } else if (event.type === 'error') {
             setReconError(event.error);
           }
@@ -587,7 +758,21 @@ export default function App() {
         }
       }
     } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') return;
+      if (err instanceof Error && err.name === 'AbortError') {
+        const partial = latestReconPartialRef.current;
+        if (partial && !receivedDone) {
+          const stoppedResult: DomainReconResult = {
+            ...partial,
+            stoppedEarly: true,
+            warnings: [
+              `Rekonesans został zatrzymany przez użytkownika. Zachowano wszystkie zebrane dotąd dane (${partial.business.phones.length} tel., ${partial.business.identifiers.nip.length} NIP) oraz kolejkę pozostałych podstron.`,
+              ...(partial.warnings || []),
+            ],
+          };
+          commitReconResult(stoppedResult, isResuming && baseRecord ? baseRecord.id : null);
+        }
+        return;
+      }
       setReconError('Brak połączenia z serwerem podczas analizy domeny.');
     } finally {
       if (reconAbortRef.current === controller) {
@@ -598,8 +783,112 @@ export default function App() {
     }
   };
 
+  const handleContinueReconNextBatch = () => {
+    const target = reconResult?.finalUrl || reconResult?.targetUrl || reconUrlInput.trim();
+    if (!target) return;
+    setReconUrlInput(target);
+    setReconCrawlSubpages(true);
+    setReconSkipVisited(true);
+    void handleRunRecon(target, {
+      crawl: true,
+      maxSubpages: Math.max(1, parsedReconSubpages || 30),
+      skipVisitedOverride: true,
+    });
+  };
+
+  const handleFreshReconRescan = () => {
+    const target = reconUrlInput.trim() || reconResult?.finalUrl || reconResult?.targetUrl || '';
+    if (!target) return;
+    setReconUrlInput(target);
+    void handleRunRecon(target, { skipVisitedOverride: false });
+  };
+
   const handleStopRecon = () => {
     reconAbortRef.current?.abort();
+  };
+
+  const handleRunManualRecon = async (
+    content: string,
+    label: string,
+    checkRegistries: boolean
+  ) => {
+    if (!content.trim()) {
+      setReconError(
+        'Wklej treść strony lub kod HTML, aby wyciągnąć numery telefonów, NIP, REGON i KRS.'
+      );
+      return;
+    }
+
+    reconAbortRef.current?.abort();
+    const controller = new AbortController();
+    reconAbortRef.current = controller;
+
+    const effectiveLabel =
+      label.trim() || reconUrlInput.trim() || reconResult?.hostname || 'Wklejona treść / HTML';
+
+    setReconLoading(true);
+    setReconError(null);
+    setReconProgress({
+      completedSteps: 0,
+      totalSteps: checkRegistries ? 2 : 1,
+      percent: 25,
+      currentStepLabel: checkRegistries
+        ? 'Analiza wklejonej treści i weryfikacja NIP / KRS / VAT-EU w rejestrach...'
+        : 'Analiza wklejonej treści (telefony, NIP, REGON, KRS, adresy)...',
+      completedLabels: [],
+      elapsedMs: 0,
+    });
+
+    try {
+      const response = await fetch('/api/recon-manual', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          content,
+          label: effectiveLabel,
+          checkRegistries,
+        }),
+      });
+
+      const data = (await response.json().catch(() => ({}))) as DomainReconResult & {
+        error?: string;
+      };
+      if (!response.ok) {
+        setReconError(data.error || 'Nie udało się przeanalizować wklejonej treści.');
+        return;
+      }
+
+      const incomingKey = normalizeDomainKey(
+        data.finalUrl || data.targetUrl || data.hostname || effectiveLabel
+      );
+      const currentKey = reconResult
+        ? normalizeDomainKey(reconResult.finalUrl || reconResult.targetUrl || reconResult.hostname)
+        : '';
+
+      if (
+        reconResult &&
+        incomingKey &&
+        currentKey &&
+        incomingKey === currentKey &&
+        !data.finalUrl.startsWith('https://wklejona-tresc.local')
+      ) {
+        const merged = mergeDomainReconResults(reconResult, data);
+        merged.pendingUrls = reconResult.pendingUrls ?? [];
+        commitReconResult(merged);
+      } else {
+        commitReconResult(data);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      setReconError('Brak połączenia z serwerem podczas analizy wklejonej treści.');
+    } finally {
+      if (reconAbortRef.current === controller) {
+        reconAbortRef.current = null;
+      }
+      setReconLoading(false);
+      setReconProgress(null);
+    }
   };
 
   const handleSendToEmailScanner = (targetUrl: string) => {
@@ -771,13 +1060,23 @@ export default function App() {
               onClick={handleTopBarExport}
               disabled={
                 activeView === 'recon'
-                  ? !reconResult
+                  ? !reconResult || reconPdfLoading
                   : !currentResult || currentResult.contacts.length === 0
               }
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:bg-slate-200 disabled:text-slate-500 transition-colors whitespace-nowrap shrink-0"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>{activeView === 'recon' ? 'Eksportuj JSON' : 'Eksportuj CSV'}</span>
+              {activeView === 'recon' && reconPdfLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {activeView === 'recon'
+                  ? reconPdfLoading
+                    ? 'Generowanie PDF...'
+                    : 'Pobierz PDF'
+                  : 'Eksportuj CSV'}
+              </span>
             </button>
           </div>
         </header>
@@ -795,11 +1094,38 @@ export default function App() {
             <ReconView
               urlInput={reconUrlInput}
               onUrlInputChange={setReconUrlInput}
+              config={reconConfig}
+              onConfigChange={handleReconConfigChange}
+              crawlSubpages={reconCrawlSubpages}
+              onCrawlSubpagesChange={setReconCrawlSubpages}
+              maxSubpagesInput={reconMaxSubpagesInput}
+              parsedMaxSubpages={parsedReconSubpages}
+              onMaxSubpagesInputChange={handleReconCustomSubpageChange}
+              onMaxSubpagesPresetSelect={(preset) => setReconMaxSubpagesInput(String(preset))}
+              onMaxSubpagesBlur={() => {
+                if (!reconMaxSubpagesInput || parsedReconSubpages < 1) {
+                  setReconMaxSubpagesInput('30');
+                }
+              }}
+              skipVisited={reconSkipVisited}
+              onSkipVisitedChange={setReconSkipVisited}
+              visitedCount={existingReconDomainState.visitedUrls.length}
+              pendingQueueCount={existingReconDomainState.pendingUrls.length}
+              crawlerConfig={crawlerConfig}
+              onCrawlerConfigChange={handleCrawlerConfigChange}
+              onResetCrawlerConfig={handleResetCrawlerConfig}
               result={reconResult}
               loading={reconLoading}
+              pdfLoading={reconPdfLoading}
               progress={reconProgress}
               error={reconError}
               onRunRecon={(url) => void handleRunRecon(url)}
+              onRunManualRecon={(content, label, checkRegistries) =>
+                void handleRunManualRecon(content, label, checkRegistries)
+              }
+              onDownloadPdf={() => void handleDownloadReconPdf(reconResult)}
+              onContinueNextBatch={handleContinueReconNextBatch}
+              onFreshRescan={handleFreshReconRescan}
               onStopRecon={handleStopRecon}
               onSendToEmailScanner={handleSendToEmailScanner}
             />

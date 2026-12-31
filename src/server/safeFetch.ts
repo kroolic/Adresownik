@@ -250,7 +250,7 @@ export function normalizeUrlInput(rawInput: string): URL {
   return parsed;
 }
 
-async function assertPublicHost(url: URL): Promise<void> {
+export async function assertPublicHost(url: URL): Promise<void> {
   const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
 
   if (

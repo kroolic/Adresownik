@@ -11,9 +11,75 @@ export interface VersionEntry {
   notes: string[];
 }
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.4.1';
 
 export const APP_VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.4.1',
+    date: '2026-12-31',
+    title: 'Poprawka składu raportu PDF i usunięcie pustych stron',
+    notes: [
+      'Usunięto przyczynę powstawania pustych stron w generowanym raporcie PDF (ręczne zarządzanie paginacją z pełnym pomiarem wysokości wierszy oraz bezpieczne rysowanie stopek bez wywoływania nowych stron).',
+      'Odświeżono układ graficzny raportu PDF: dodano ramkę podglądu przeglądarki dla miniaturki strony, naprzemienne wiersze w tabelach klucz-wartość, kolorowe etykiety statusów (OBECNY/BRAK/AKTYWNY), 3-kolumnową siatkę subdomen CT oraz przejrzystą tabelę przeskanowanych stron.',
+    ],
+  },
+  {
+    version: '1.4.0',
+    date: '2026-12-31',
+    title: 'Miniaturka strony głównej w raporcie i eksport pełnego raportu PDF',
+    notes: [
+      'Dodano automatyczne pobieranie miniaturki (zrzutu ekranu) strony głównej z podglądem powiększenia bezpośrednio w raporcie rekonesansu oraz osobnym przełącznikiem TAK/NIE w zakresie poszukiwań.',
+      'Dodano eksport pełnego raportu rekonesansu do pliku PDF z pełną obsługą polskich znaków, osadzoną miniaturką strony głównej, metrykami podsumowującymi, danymi firmowymi, rejestrami, plikami publicznymi, nagłówkami HTTP, DNS, RDAP, IP/ASN, SSL/TLS, subdomenami CT oraz numeracją stron.',
+    ],
+  },
+  {
+    version: '1.3.1',
+    date: '2026-12-31',
+    title: 'Wykrywanie blokad Cloudflare/WAF i tryb „Wklej tekst / HTML” w rekonesansie',
+    notes: [
+      'Dodano automatyczne rozpoznawanie stron blokujących roboty (Cloudflare Managed Challenge, WAF, HTTP 403) — rekonesans nie marnuje zapytań na puste pętle i wyświetla jasny komunikat, zachowując przy tym pełne dane DNS, TLS, RDAP, IP/ASN oraz subdomeny CT.',
+      'Dodano zakładkę „Wklej tekst / HTML” w panelu Rekonesansu domeny: umożliwia wklejenie treści skopiowanej z przeglądarki w celu wydobycia telefonów (w tym 123-123-123), NIP, REGON, KRS, VAT-EU oraz automatycznej weryfikacji w Białej Liście VAT MF, KRS i VIES (z automatycznym łączeniem z raportem tej samej domeny).',
+      'Rozszerzono dopasowanie zapisu NIP o wariant z kropką po skrócie (np. „NIP. 5261040828”).',
+    ],
+  },
+  {
+    version: '1.3.0',
+    date: '2026-12-31',
+    title: 'Crawler podstron do 1000 stron i wznawianie serii w rekonesansie',
+    notes: [
+      'Rozszerzono wykrywanie numerów telefonów o dowolne kombinacje z myślnikami (np. 123-123-123, 123 - 123 - 123, 22-123-45-67, 501-23-45-67, 48-123-123-123) z ochroną przed fałszywymi trafieniami.',
+      'Przeszukiwanie rekonesansu działa teraz tym samym mechanizmem partii do 1000 podstron co skaner e-maili — z priorytetem dla podstron prawnych i kontaktowych, zapisem odwiedzonych adresów, przyciskiem „Skanuj kolejną serię” oraz zachowaniem wyników po zatrzymaniu.',
+      'Dodano pełne 11 zabezpieczeń crawlera bezpośrednio w rekonesansie (robots.txt + Crawl-delay, Rate Limiter, Exponential Backoff 429/503, Circuit Breaker, Cookie Jar, przekierowania, normalizacja URL i limity czasu).',
+    ],
+  },
+  {
+    version: '1.2.3',
+    date: '2026-12-31',
+    title: 'Głębsze wykrywanie NIP, KRS i REGON na podstronach prawnych',
+    notes: [
+      'Rekonesans przeszukuje teraz do 8 podstron z czterech kategorii (polityka prywatności / RODO, regulamin / nota prawna, kontakt, o nas), a w razie braku NIP sprawdza także linki drugiego poziomu i najczęstsze ścieżki (/polityka-prywatnosci, /regulamin, /rodo, /kontakt, /o-nas, /dane-firmy).',
+      'Poprawiono ekstrakcję tekstu z tabel i sąsiadujących znaczników HTML oraz dodano obsługę wariantów zapisu (np. „(NIP)”, „NIP/VAT”, „numer identyfikacji podatkowej”, myślniki typograficzne i JSON-LD taxID/vatID).',
+      'Dodano rozwijaną listę sprawdzonych podstron prawnych i kontaktowych w raporcie oraz pełne przeszukiwanie podstron również przy samodzielnym module rejestrów firmowych.',
+    ],
+  },
+  {
+    version: '1.2.2',
+    date: '2026-12-31',
+    title: 'Ulepszone wykrywanie numerów telefonów w rekonesansie',
+    notes: [
+      'Rozszerzono wykrywanie numerów telefonów o samodzielne ciągi cyfr z myślnikami, spacjami, kropkami lub pisane ciągiem (np. 501234567, 501-234-567, 22-123-45-67, 48501234567, 0048 501 234 567, (22) 123-45-67).',
+      'Dodano filtrowanie fałszywych trafień (numery kont IBAN/NRB, daty, adresy IP oraz wykryte NIP, REGON i KRS) oraz inteligentną deduplikację tych samych numerów w różnych formatach.',
+    ],
+  },
+  {
+    version: '1.2.1',
+    date: '2026-12-31',
+    title: 'Wybór zakresu rekonesansu przełącznikami TAK / NIE',
+    notes: [
+      'Dodano panel wyboru zakresu poszukiwań w zakładce Rekonesans domeny z przesuwanymi przełącznikami TAK / NIE dla każdego z 11 modułów (z przyciskami „Wszystkie TAK” i „Wszystkie NIE”).',
+      'Wyłączone moduły są pomijane po stronie serwera oraz w pasku postępu, co przyspiesza skanowanie, a wybrane ustawienia zapisują się automatycznie w przeglądarce.',
+    ],
+  },
   {
     version: '1.2.0',
     date: '2026-12-31',

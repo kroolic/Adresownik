@@ -1,0 +1,201 @@
+import type { ReconConfig } from '../types.ts';
+
+interface ReconOptionSpec {
+  key: keyof ReconConfig;
+  label: string;
+  description: string;
+}
+
+export const RECON_OPTION_SPECS: ReconOptionSpec[] = [
+  {
+    key: 'screenshot',
+    label: 'Miniaturka strony głównej',
+    description: 'Zrzut ekranu strony głównej wstawiany do raportu oraz eksportu PDF',
+  },
+  {
+    key: 'business',
+    label: 'Dane firmowe, kontakt i metadane',
+    description: 'Telefony, adresy, NIP/REGON/KRS/VAT-EU, social media, RSS, OpenGraph i JSON-LD',
+  },
+  {
+    key: 'registries',
+    label: 'Publiczne rejestry firmowe',
+    description: 'Biała Lista VAT (MF), KRS Open API (zarząd, PKD) oraz walidacja VAT w EU VIES',
+  },
+  {
+    key: 'publicFiles',
+    label: 'Standardowe pliki publiczne',
+    description: 'robots.txt, security.txt, sitemap.xml, humans.txt, ads.txt oraz manifest.json',
+  },
+  {
+    key: 'httpAndTech',
+    label: 'Nagłówki HTTP, technologie i ciasteczka',
+    description: 'Audyt HSTS/CSP/X-Frame-Options, stos technologiczny, przekierowania i Set-Cookie',
+  },
+  {
+    key: 'dns',
+    label: 'Rekordy DNS i poczta',
+    description: 'A, AAAA, CNAME, MX (dostawca poczty), NS, TXT, SPF, DMARC i CAA',
+  },
+  {
+    key: 'tls',
+    label: 'Certyfikat SSL/TLS i domeny SAN',
+    description: 'Wystawca, termin ważności, protokół, szyfr i lista powiązanych domen SAN',
+  },
+  {
+    key: 'rdapDomain',
+    label: 'RDAP / WHOIS domeny',
+    description: 'Rejestrator, abonent, daty rejestracji i wygaśnięcia, DNSSEC oraz statusy',
+  },
+  {
+    key: 'network',
+    label: 'Sieć IP, ASN i Reverse DNS (PTR)',
+    description: 'Operator/hosting, numer ASN, prefiks BGP/CIDR, kraj i rekordy PTR',
+  },
+  {
+    key: 'ctSubdomains',
+    label: 'Subdomeny (Certificate Transparency)',
+    description: 'Pasywne odkrywanie subdomen z logów certyfikatów i pasywnego DNS',
+  },
+  {
+    key: 'wayback',
+    label: 'Historia witryny (Wayback Machine)',
+    description: 'Najstarsza i najnowsza migawka domeny w archiwum Internet Archive',
+  },
+  {
+    key: 'ecosystem',
+    label: 'Aplikacje mobilne, zasoby trzecie i BIMI',
+    description: 'iOS/Android (.well-known), domeny zewnętrznych skryptów oraz rekord DNS BIMI',
+  },
+];
+
+export function countEnabledReconModules(config: ReconConfig): number {
+  return RECON_OPTION_SPECS.filter((opt) => config[opt.key]).length;
+}
+
+interface ReconConfigPanelProps {
+  config: ReconConfig;
+  disabled: boolean;
+  onChange: (next: ReconConfig) => void;
+}
+
+export function ReconConfigPanel({ config, disabled, onChange }: ReconConfigPanelProps) {
+  const enabledCount = countEnabledReconModules(config);
+  const totalCount = RECON_OPTION_SPECS.length;
+
+  const setAll = (value: boolean) => {
+    const next = { ...config };
+    for (const opt of RECON_OPTION_SPECS) {
+      next[opt.key] = value;
+    }
+    onChange(next);
+  };
+
+  const toggleOne = (key: keyof ReconConfig) => {
+    onChange({ ...config, [key]: !config[key] });
+  };
+
+  return (
+    <div className="pt-3 border-t border-slate-200/80 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs text-slate-600">
+          Zaznacz, które źródła mają zostać sprawdzone (
+          <strong className="font-mono font-semibold text-slate-900">
+            {enabledCount}/{totalCount}
+          </strong>{' '}
+          włączone)
+        </div>
+
+        <div className="flex items-center gap-2 text-xs">
+          <button
+            type="button"
+            disabled={disabled || enabledCount === totalCount}
+            onClick={() => setAll(true)}
+            className="px-2.5 py-1 font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:border-slate-300 hover:text-blue-700 disabled:opacity-45 transition-colors whitespace-nowrap"
+          >
+            Wszystkie TAK
+          </button>
+          <button
+            type="button"
+            disabled={disabled || enabledCount === 0}
+            onClick={() => setAll(false)}
+            className="px-2.5 py-1 font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:border-slate-300 hover:text-slate-900 disabled:opacity-45 transition-colors whitespace-nowrap"
+          >
+            Wszystkie NIE
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+        {RECON_OPTION_SPECS.map((opt) => {
+          const checked = config[opt.key];
+          const switchId = `recon-opt-${opt.key}`;
+          return (
+            <div
+              key={opt.key}
+              className={`px-3.5 py-2.5 rounded-lg border transition-colors flex items-center justify-between gap-3 ${
+                checked
+                  ? 'bg-white border-slate-200'
+                  : 'bg-slate-100/70 border-slate-200/70'
+              }`}
+            >
+              <label
+                htmlFor={switchId}
+                className="min-w-0 flex-1 cursor-pointer select-none space-y-0.5"
+              >
+                <div
+                  className={`text-xs font-semibold leading-snug ${
+                    checked ? 'text-slate-900' : 'text-slate-500'
+                  }`}
+                >
+                  {opt.label}
+                </div>
+                <div className="text-[11px] text-slate-500 leading-snug line-clamp-2">
+                  {opt.description}
+                </div>
+              </label>
+
+              <button
+                id={switchId}
+                type="button"
+                role="switch"
+                aria-checked={checked}
+                aria-label={`${opt.label}: ${checked ? 'TAK' : 'NIE'}`}
+                disabled={disabled}
+                onClick={() => toggleOne(opt.key)}
+                className={`relative inline-flex h-6 w-14 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 focus-visible:ring-offset-1 disabled:opacity-50 ${
+                  checked
+                    ? 'bg-blue-700 border-blue-700'
+                    : 'bg-slate-200 border-slate-300'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none w-full text-[10px] font-bold tracking-wide select-none transition-colors ${
+                    checked
+                      ? 'text-left pl-2 text-white'
+                      : 'text-right pr-2 text-slate-600'
+                  }`}
+                >
+                  {checked ? 'TAK' : 'NIE'}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute left-0.5 top-1/2 -translate-y-1/2 inline-block h-[18px] w-[18px] rounded-full bg-white shadow-xs transition-transform duration-150 ease-out ${
+                    checked ? 'translate-x-8' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {enabledCount === 0 && (
+        <p className="text-xs font-medium text-amber-700">
+          Przełącz przynajmniej jedną opcję na TAK, aby móc uruchomić rekonesans.
+        </p>
+      )}
+    </div>
+  );
+}

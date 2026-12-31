@@ -8,36 +8,84 @@ import {
   Download,
   ExternalLink,
   FileCode2,
+  FileDown,
+  FileText,
   Globe,
+  Image as ImageIcon,
   Loader2,
   Lock,
   Mail,
+  Maximize2,
   Network,
+  Play,
+  RotateCcw,
   Server,
   ShieldCheck,
+  SlidersHorizontal,
   Square,
   X,
 } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';
-import type { DomainReconResult, ReconProgress, ReconPublicFile } from '../types.ts';
+import {
+  DEFAULT_RECON_CONFIG,
+  type CrawlerConfig,
+  type DomainReconResult,
+  type ReconConfig,
+  type ReconProgress,
+  type ReconPublicFile,
+} from '../types.ts';
 import {
   buildExportFilename,
   formatDuration,
+  formatShortPath,
   isSafeHttpUrl,
   triggerFileDownload,
 } from '../utils/export.ts';
+import {
+  countEnabledCrawlerFeatures,
+  CrawlerSettingsPanel,
+} from './CrawlerSettingsPanel.tsx';
+import {
+  countEnabledReconModules,
+  RECON_OPTION_SPECS,
+  ReconConfigPanel,
+} from './ReconConfigPanel.tsx';
 import { ReconExtendedSections } from './ReconExtendedSections.tsx';
 
 type ReconSectionTab = 'all' | 'business' | 'files' | 'http' | 'dns_tls' | 'subdomains';
 
+const RECON_SUBPAGE_PRESETS = [30, 50, 100, 200, 500, 1000] as const;
+const RECON_MAX_SUBPAGES_LIMIT = 1000;
+
 interface ReconViewProps {
   urlInput: string;
   onUrlInputChange: (next: string) => void;
+  config: ReconConfig;
+  onConfigChange: (next: ReconConfig) => void;
+  crawlSubpages: boolean;
+  onCrawlSubpagesChange: (next: boolean) => void;
+  maxSubpagesInput: string;
+  parsedMaxSubpages: number;
+  onMaxSubpagesInputChange: (raw: string) => void;
+  onMaxSubpagesPresetSelect: (preset: number) => void;
+  onMaxSubpagesBlur: () => void;
+  skipVisited: boolean;
+  onSkipVisitedChange: (next: boolean) => void;
+  visitedCount: number;
+  pendingQueueCount: number;
+  crawlerConfig: CrawlerConfig;
+  onCrawlerConfigChange: (next: CrawlerConfig) => void;
+  onResetCrawlerConfig: () => void;
   result: DomainReconResult | null;
   loading: boolean;
+  pdfLoading: boolean;
   progress: ReconProgress | null;
   error: string | null;
   onRunRecon: (url: string) => void;
+  onRunManualRecon: (content: string, label: string, checkRegistries: boolean) => void;
+  onDownloadPdf: () => void;
+  onContinueNextBatch: () => void;
+  onFreshRescan: () => void;
   onStopRecon: () => void;
   onSendToEmailScanner: (url: string) => void;
 }
@@ -63,26 +111,81 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+function isSafeImageDataUrl(url?: string): boolean {
+  if (!url) return false;
+  return /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(url);
+}
+
 export function ReconView({
   urlInput,
   onUrlInputChange,
+  config,
+  onConfigChange,
+  crawlSubpages,
+  onCrawlSubpagesChange,
+  maxSubpagesInput,
+  parsedMaxSubpages,
+  onMaxSubpagesInputChange,
+  onMaxSubpagesPresetSelect,
+  onMaxSubpagesBlur,
+  skipVisited,
+  onSkipVisitedChange,
+  visitedCount,
+  pendingQueueCount,
+  crawlerConfig,
+  onCrawlerConfigChange,
+  onResetCrawlerConfig,
   result,
   loading,
+  pdfLoading,
   progress,
   error,
   onRunRecon,
+  onRunManualRecon,
+  onDownloadPdf,
+  onContinueNextBatch,
+  onFreshRescan,
   onStopRecon,
   onSendToEmailScanner,
 }: ReconViewProps) {
+  const [reconInputMode, setReconInputMode] = useState<'url' | 'manual'>('url');
+  const [manualContent, setManualContent] = useState('');
+  const [manualLabel, setManualLabel] = useState('');
+  const [manualCheckRegistries, setManualCheckRegistries] = useState(true);
   const [sectionTab, setSectionTab] = useState<ReconSectionTab>('all');
+  const [showOptionsPanel, setShowOptionsPanel] = useState(true);
+  const [showCrawlerSettings, setShowCrawlerSettings] = useState(false);
   const [previewFile, setPreviewFile] = useState<ReconPublicFile | null>(null);
+  const [thumbnailLightboxOpen, setThumbnailLightboxOpen] = useState(false);
   const [showAllSan, setShowAllSan] = useState(false);
   const [showAllTxt, setShowAllTxt] = useState(false);
+  const [showCheckedPages, setShowCheckedPages] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const enabledModuleCount = useMemo(() => countEnabledReconModules(config), [config]);
+  const enabledCrawlerFeatureCount = useMemo(
+    () => countEnabledCrawlerFeatures(crawlerConfig),
+    [crawlerConfig]
+  );
+  const resultModules: ReconConfig = result?.enabledModules || DEFAULT_RECON_CONFIG;
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (enabledModuleCount === 0) return;
     onRunRecon(urlInput);
+  };
+
+  const handleManualSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    onRunManualRecon(manualContent, manualLabel, manualCheckRegistries);
+  };
+
+  const handleSwitchToManualWithDomain = (domainHint?: string) => {
+    if (domainHint && !manualLabel.trim()) {
+      setManualLabel(domainHint);
+    }
+    setReconInputMode('manual');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleCopy = async (id: string, value: string) => {
@@ -114,6 +217,8 @@ export function ReconView({
       result.business.identifiers.regon.length +
       result.business.identifiers.krs.length +
       result.business.identifiers.vatEu.length;
+    const scannedCount = result.pagesScanned?.length ?? result.business.extraPagesChecked.length;
+    const pendingCount = result.pendingUrls?.length ?? 0;
     return {
       foundFiles,
       totalFiles: result.publicFiles.length,
@@ -122,35 +227,102 @@ export function ReconView({
       techCount: result.httpAndTech.technologies.length,
       idCount,
       sanCount: result.tls.sanTotalCount,
+      scannedCount,
+      pendingCount,
     };
   }, [result]);
 
+  const visibleTabIds = useMemo(() => {
+    const ids = new Set<ReconSectionTab>(['all']);
+    if (resultModules.business || resultModules.registries) ids.add('business');
+    if (resultModules.publicFiles || resultModules.wayback || resultModules.ecosystem) {
+      ids.add('files');
+    }
+    if (resultModules.httpAndTech) ids.add('http');
+    if (
+      resultModules.dns ||
+      resultModules.tls ||
+      resultModules.rdapDomain ||
+      resultModules.network
+    ) {
+      ids.add('dns_tls');
+    }
+    if (resultModules.ctSubdomains) ids.add('subdomains');
+    return ids;
+  }, [resultModules]);
+
+  const activeSectionTab: ReconSectionTab = visibleTabIds.has(sectionTab) ? sectionTab : 'all';
+
   const showSection = (tab: Exclude<ReconSectionTab, 'all'>) =>
-    sectionTab === 'all' || sectionTab === tab;
+    activeSectionTab === 'all' || activeSectionTab === tab;
 
   return (
     <div className="space-y-8">
       {/* Header & Input Form */}
       <section className="space-y-5">
-        <div className="space-y-1.5 max-w-3xl">
-          <h1
-            className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900"
-            style={{ textWrap: 'balance' }}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-1.5 max-w-2xl">
+            <h1
+              className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900"
+              style={{ textWrap: 'balance' }}
+            >
+              Pasywny rekonesans domeny
+            </h1>
+            <p className="text-sm sm:text-[15px] text-slate-600 leading-relaxed">
+              Zbiera publiczne informacje o witrynie i jej właścicielu: dane kontaktowe (telefony,
+              adresy) i identyfikatory firmowe (NIP, REGON, KRS, VAT-EU + Biała Lista VAT, KRS,
+              VIES) z przeszukiwaniem do 1000 podstron partiami i wznawianiem serii, pliki
+              publiczne, nagłówki HTTP, technologie, DNS, SSL/TLS, RDAP/WHOIS, IP/ASN, subdomeny CT
+              oraz Wayback Machine.
+            </p>
+          </div>
+
+          {/* Workspace Mode Switch */}
+          <div
+            role="tablist"
+            aria-label="Tryb wprowadzania danych w rekonesansie"
+            className="inline-flex items-center p-1 bg-slate-100 rounded-lg self-start shrink-0"
           >
-            Pasywny rekonesans domeny
-          </h1>
-          <p className="text-sm sm:text-[15px] text-slate-600 leading-relaxed">
-            Zbiera publiczne informacje o witrynie i jej właścicielu: dane kontaktowe i
-            identyfikatory firmowe (NIP, REGON, KRS, VAT-EU + Biała Lista VAT, KRS, VIES), pliki
-            publiczne, nagłówki bezpieczeństwa HTTP, stos technologiczny, ciasteczka, DNS, SSL/TLS,
-            RDAP/WHOIS, właściciela IP/ASN, subdomeny z Certificate Transparency oraz Wayback
-            Machine.
-          </p>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={reconInputMode === 'url'}
+              onClick={() => setReconInputMode('url')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                reconInputMode === 'url'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>Adres WWW</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={reconInputMode === 'manual'}
+              onClick={() => {
+                if (!manualLabel.trim() && (urlInput.trim() || result?.hostname)) {
+                  setManualLabel(result?.hostname || urlInput.trim());
+                }
+                setReconInputMode('manual');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                reconInputMode === 'manual'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Wklej tekst / HTML</span>
+            </button>
+          </div>
         </div>
 
+        {reconInputMode === 'url' ? (
         <form
           onSubmit={handleSubmit}
-          className="p-5 border border-slate-200 rounded-xl bg-slate-50/60 space-y-3"
+          className="p-5 border border-slate-200 rounded-xl bg-slate-50/60 space-y-4"
         >
           <div className="flex flex-col sm:flex-row gap-3">
             <label htmlFor="recon-target-url" className="sr-only">
@@ -178,32 +350,279 @@ export function ReconView({
             ) : (
               <button
                 type="submit"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
+                disabled={enabledModuleCount === 0}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:bg-slate-300 disabled:text-slate-500 transition-colors whitespace-nowrap shrink-0"
               >
-                <span>Uruchom rekonesans</span>
+                <span>
+                  {skipVisited && visitedCount > 0 && pendingQueueCount > 0
+                    ? 'Skanuj kolejne podstrony'
+                    : 'Uruchom rekonesans'}
+                </span>
               </button>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-            <span>
-              Analiza pasywna (10 etapów): HTTP, TLS, DNS, RDAP/ASN, crt.sh, Wayback Machine oraz
-              publiczne rejestry.
-            </span>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => {
-                const sample = 'https://www.ietf.org';
-                onUrlInputChange(sample);
-                onRunRecon(sample);
-              }}
-              className="font-medium text-blue-700 hover:text-blue-900 hover:underline whitespace-nowrap shrink-0 disabled:opacity-50"
-            >
-              Przetestuj na przykładowej domenie
-            </button>
+          {/* Subpage Crawling Controls (matching Email Scanner up to 1000 pages) */}
+          <div className="flex flex-col gap-3 pt-1 text-xs text-slate-600">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={crawlSubpages}
+                    onChange={(e) => onCrawlSubpagesChange(e.target.checked)}
+                    disabled={loading}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                  />
+                  <span className="font-medium text-slate-700">
+                    Przeszukaj podstrony (partiami)
+                  </span>
+                </label>
+
+                {crawlSubpages && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-slate-500">Ilość podstron:</span>
+
+                    <div
+                      role="group"
+                      aria-label="Szybki wybór liczby podstron w rekonesansie"
+                      className="inline-flex items-center p-0.5 bg-slate-200/75 rounded-lg"
+                    >
+                      {RECON_SUBPAGE_PRESETS.map((preset) => {
+                        const isActive = parsedMaxSubpages === preset;
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            disabled={loading}
+                            onClick={() => onMaxSubpagesPresetSelect(preset)}
+                            className={`px-2.5 py-1 text-xs font-mono tabular-nums font-medium rounded-md transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                              isActive
+                                ? 'bg-white text-slate-900 shadow-2xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="inline-flex items-center gap-1.5">
+                      <label htmlFor="recon-custom-subpages" className="sr-only">
+                        Wpisz własną liczbę podstron do rekonesansu
+                      </label>
+                      <input
+                        id="recon-custom-subpages"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={RECON_MAX_SUBPAGES_LIMIT}
+                        value={maxSubpagesInput}
+                        onChange={(e) => onMaxSubpagesInputChange(e.target.value)}
+                        onBlur={onMaxSubpagesBlur}
+                        disabled={loading}
+                        placeholder="np. 150"
+                        className="w-20 px-2.5 py-1 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-700/15 disabled:bg-slate-100"
+                      />
+                      <span className="text-slate-400 whitespace-nowrap">
+                        maks. {RECON_MAX_SUBPAGES_LIMIT}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={loading || enabledModuleCount === 0}
+                onClick={() => {
+                  const sample = 'https://www.ietf.org';
+                  onUrlInputChange(sample);
+                  onRunRecon(sample);
+                }}
+                className="font-medium text-blue-700 hover:text-blue-900 hover:underline whitespace-nowrap shrink-0 self-start lg:self-auto disabled:opacity-50"
+              >
+                Przetestuj na przykładowej domenie
+              </button>
+            </div>
+
+            {/* Incremental / Resumable Crawl Row */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/80">
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={skipVisited}
+                  onChange={(e) => onSkipVisitedChange(e.target.checked)}
+                  disabled={loading}
+                  className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                />
+                <span>
+                  Pomijaj już przeskanowane podstrony tej domeny (dobieraj tylko kolejne serie)
+                </span>
+              </label>
+
+              {visitedCount > 0 && (
+                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 tabular-nums">
+                  <span>
+                    Już sprawdzone:{' '}
+                    <strong className="font-mono font-medium text-slate-900">
+                      {visitedCount}
+                    </strong>
+                    <span className="mx-1.5 text-slate-300">·</span>
+                    Kolejne w kolejce:{' '}
+                    <strong className="font-mono font-medium text-slate-900">
+                      {pendingQueueCount}
+                    </strong>
+                  </span>
+                  {!loading && (
+                    <button
+                      type="button"
+                      onClick={onFreshRescan}
+                      className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 underline whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Skanuj od zera</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Toggle Buttons: Zakres poszukiwań + Ustawienia crawlera */}
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowOptionsPanel((v) => !v)}
+                aria-expanded={showOptionsPanel}
+                className="inline-flex items-center gap-2 font-medium text-slate-700 hover:text-blue-700 transition-colors whitespace-nowrap"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+                <span>
+                  Zakres poszukiwań ({enabledModuleCount}/{RECON_OPTION_SPECS.length} TAK)
+                </span>
+                {showOptionsPanel ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowCrawlerSettings((v) => !v)}
+                aria-expanded={showCrawlerSettings}
+                className="inline-flex items-center gap-2 font-medium text-slate-700 hover:text-blue-700 transition-colors whitespace-nowrap"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-slate-500" />
+                <span>
+                  Ustawienia crawlera ({enabledCrawlerFeatureCount}/11 aktywne)
+                </span>
+                {showCrawlerSettings ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                )}
+              </button>
+            </div>
+
+            {showOptionsPanel && (
+              <ReconConfigPanel
+                config={config}
+                disabled={loading}
+                onChange={onConfigChange}
+              />
+            )}
+
+            {showCrawlerSettings && (
+              <CrawlerSettingsPanel
+                config={crawlerConfig}
+                disabled={loading}
+                onChange={onCrawlerConfigChange}
+                onReset={onResetCrawlerConfig}
+              />
+            )}
           </div>
         </form>
+        ) : (
+        <form
+          onSubmit={handleManualSubmit}
+          className="p-5 border border-slate-200 rounded-xl bg-slate-50/60 space-y-4"
+        >
+          <div className="space-y-2">
+            <label
+              htmlFor="recon-manual-content"
+              className="block text-xs font-medium text-slate-700"
+            >
+              Wklej skopiowany tekst ze strony (np. zakładka Kontakt, Polityka prywatności, stopka)
+              lub kod źródłowy HTML — przydatne, gdy strona jest chroniona przez Cloudflare / WAF
+              albo wymaga logowania
+            </label>
+            <textarea
+              id="recon-manual-content"
+              rows={7}
+              value={manualContent}
+              onChange={(e) => setManualContent(e.target.value)}
+              placeholder="np. Firma Sp. z o.o., ul. Przykładowa 10, 00-001 Warszawa&#10;Tel.: 123-123-123, NIP: 521-041-71-57, KRS: 0000000000&#10;lub wklej cały kod HTML strony skopiowany z przeglądarki..."
+              disabled={loading}
+              className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-700/15"
+            />
+          </div>
+
+          <div className="flex flex-col gap-3">
+            <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={manualCheckRegistries}
+                onChange={(e) => setManualCheckRegistries(e.target.checked)}
+                disabled={loading}
+                className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+              />
+              <span>
+                Automatycznie sprawdź wykryte NIP / KRS / VAT-EU w rejestrach (Biała Lista VAT MF,
+                KRS, VIES)
+              </span>
+            </label>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
+                <input
+                  type="text"
+                  value={manualLabel}
+                  onChange={(e) => setManualLabel(e.target.value)}
+                  placeholder={urlInput.trim() || 'Domena lub nazwa źródła (np. zerozaufania.pl)'}
+                  disabled={loading}
+                  className="sm:max-w-xs w-full px-3 py-2 text-xs font-mono bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:border-blue-700"
+                />
+                {result && !result.finalUrl.startsWith('https://wklejona-tresc.local') && (
+                  <span className="text-[11px] text-slate-500">
+                    Podanie domeny <strong className="font-mono text-slate-700">{result.hostname}</strong> połączy
+                    wyniki z aktywnym raportem DNS/TLS/RDAP.
+                  </span>
+                )}
+              </div>
+
+              {loading ? (
+                <button
+                  type="button"
+                  onClick={onStopRecon}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <span>Zatrzymaj</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <span>Analizuj wklejoną treść</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </form>
+        )}
 
         {/* Live Progress Bar Panel */}
         {loading && progress && (
@@ -246,6 +665,42 @@ export function ReconView({
                 }}
               />
             </div>
+
+            {progress.crawlTargetPages !== undefined && progress.crawlTargetPages > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 tabular-nums pt-0.5">
+                <span>
+                  Podstrony:{' '}
+                  <strong className="font-mono text-slate-900">
+                    {progress.crawlScannedPages ?? 0}/{progress.crawlTargetPages}
+                  </strong>
+                  {progress.crawlBatchIndex ? ` · Partia #${progress.crawlBatchIndex}` : ''}
+                  {progress.crawlQueueSize !== undefined
+                    ? ` · W kolejce: ${progress.crawlQueueSize}`
+                    : ''}
+                </span>
+                <span>
+                  Wykryto w tej serii:{' '}
+                  <strong className="font-mono text-slate-900">
+                    {progress.phonesFound ?? 0} tel.
+                  </strong>
+                  <span className="mx-1.5 text-slate-300">·</span>
+                  <strong className="font-mono text-slate-900">
+                    {progress.idsFound ?? 0} ID (NIP/REGON/KRS)
+                  </strong>
+                </span>
+              </div>
+            )}
+
+            {progress.currentUrls && progress.currentUrls.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-slate-500">
+                <span className="font-sans text-slate-400">Aktualnie:</span>
+                {progress.currentUrls.slice(0, 4).map((u) => (
+                  <span key={u} className="truncate max-w-xs">
+                    {formatShortPath(u)}
+                  </span>
+                ))}
+              </div>
+            )}
 
             {progress.completedLabels.length > 0 && (
               <ul className="pt-1 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-600">
@@ -293,54 +748,399 @@ export function ReconView({
           {/* Flat Summary Metric Strip */}
           <div className="border-y border-slate-200 py-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-6">
             <div>
-              <div className="text-xs text-slate-500">Status HTTP</div>
+              <div className="text-xs text-slate-500">Przeskanowane strony</div>
               <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900">
-                {result.httpAndTech.statusCode}
+                {summaryStats.scannedCount > 0 ? summaryStats.scannedCount : '1'}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Telefony / ID firmowe</div>
+              <div className="mt-1 font-display text-2xl font-bold tabular-nums text-slate-900">
+                {resultModules.business ? (
+                  <>
+                    {result.business.phones.length}
+                    <span className="text-slate-400 font-normal text-lg">
+                      /{summaryStats.idCount}
+                    </span>
+                  </>
+                ) : (
+                  '—'
+                )}
               </div>
             </div>
             <div>
               <div className="text-xs text-slate-500">Nagłówki bezp.</div>
               <div className="mt-1 font-display text-2xl font-bold tabular-nums text-slate-900">
-                {summaryStats.presentSecHeaders}
-                <span className="text-slate-400 font-normal text-lg">
-                  /{summaryStats.totalSecHeaders}
-                </span>
+                {resultModules.httpAndTech ? (
+                  <>
+                    {summaryStats.presentSecHeaders}
+                    <span className="text-slate-400 font-normal text-lg">
+                      /{summaryStats.totalSecHeaders}
+                    </span>
+                  </>
+                ) : (
+                  '—'
+                )}
               </div>
             </div>
             <div>
               <div className="text-xs text-slate-500">Pliki publiczne</div>
               <div className="mt-1 font-display text-2xl font-bold tabular-nums text-slate-900">
-                {summaryStats.foundFiles}
-                <span className="text-slate-400 font-normal text-lg">
-                  /{summaryStats.totalFiles}
-                </span>
+                {resultModules.publicFiles ? (
+                  <>
+                    {summaryStats.foundFiles}
+                    <span className="text-slate-400 font-normal text-lg">
+                      /{summaryStats.totalFiles}
+                    </span>
+                  </>
+                ) : (
+                  '—'
+                )}
               </div>
             </div>
             <div>
-              <div className="text-xs text-slate-500">Technologie</div>
+              <div className="text-xs text-slate-500">Subdomeny (CT)</div>
               <div className="mt-1 font-display text-2xl font-bold tabular-nums text-slate-900">
-                {summaryStats.techCount}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-500">Subdomeny (crt.sh)</div>
-              <div className="mt-1 font-display text-2xl font-bold tabular-nums text-slate-900">
-                {result.ctSubdomains.available ? result.ctSubdomains.totalUniqueSubdomains : '—'}
+                {resultModules.ctSubdomains && result.ctSubdomains.available
+                  ? result.ctSubdomains.totalUniqueSubdomains
+                  : '—'}
               </div>
             </div>
             <div>
               <div className="text-xs text-slate-500">Certyfikat TLS</div>
               <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-900 leading-8">
-                {result.tls.available
-                  ? result.tls.isExpired
-                    ? 'Wygasł'
-                    : result.tls.daysRemaining !== null
-                      ? `${result.tls.daysRemaining} dni`
-                      : 'Aktywny'
-                  : 'Brak'}
+                {!resultModules.tls
+                  ? '—'
+                  : result.tls.available
+                    ? result.tls.isExpired
+                      ? 'Wygasł'
+                      : result.tls.daysRemaining !== null
+                        ? `${result.tls.daysRemaining} dni`
+                        : 'Aktywny'
+                    : 'Brak'}
               </div>
             </div>
           </div>
+
+          {/* Homepage Thumbnail & Quick Snapshot Card */}
+          {(resultModules.screenshot || result.thumbnail?.available) && (
+            <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
+              <div className="grid grid-cols-1 md:grid-cols-[320px_1fr]">
+                <div className="bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 p-3 flex flex-col justify-between gap-2">
+                  {result.thumbnail?.available && isSafeImageDataUrl(result.thumbnail.dataUrl) ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setThumbnailLightboxOpen(true)}
+                        className="group relative block w-full aspect-[16/10] overflow-hidden rounded-lg border border-slate-200 bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700"
+                        title="Kliknij, aby powiększyć miniaturkę strony głównej"
+                      >
+                        <img
+                          src={result.thumbnail.dataUrl}
+                          alt={`Miniaturka strony głównej ${result.hostname}`}
+                          className="w-full h-full object-cover object-top transition-transform duration-200 group-hover:scale-[1.02]"
+                        />
+                        <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-white bg-slate-900/80 rounded-md opacity-90 group-hover:opacity-100 transition-opacity">
+                          <Maximize2 className="w-3 h-3" />
+                          <span>Powiększ</span>
+                        </span>
+                      </button>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 px-0.5">
+                        <span className="truncate">
+                          Źródło: <strong className="font-medium text-slate-700">{result.thumbnail.provider}</strong>
+                        </span>
+                        <span className="font-mono uppercase shrink-0">
+                          {result.thumbnail.mimeType === 'image/jpeg' ? 'JPG' : 'PNG'}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="w-full aspect-[16/10] rounded-lg border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center p-4 text-center gap-2">
+                      <ImageIcon className="w-6 h-6 text-slate-300" />
+                      <p className="text-xs text-slate-500 leading-relaxed">
+                        {result.thumbnail?.note ||
+                          'Miniaturka strony głównej nie została wygenerowana dla tego raportu.'}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-5 flex flex-col justify-between gap-4">
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-700">
+                        Podgląd strony głównej
+                      </span>
+                      {result.httpAndTech.statusCode > 0 && (
+                        <span className="font-mono text-xs tabular-nums text-slate-500">
+                          HTTP {result.httpAndTech.statusCode}
+                        </span>
+                      )}
+                    </div>
+
+                    <h2 className="font-display text-base font-bold text-slate-900 leading-snug">
+                      {result.business.meta.title || result.hostname}
+                    </h2>
+
+                    {isSafeHttpUrl(result.finalUrl) &&
+                      !result.finalUrl.startsWith('https://wklejona-tresc.local') && (
+                        <a
+                          href={result.finalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-mono text-xs text-blue-700 hover:underline break-all"
+                        >
+                          <span>{result.finalUrl}</span>
+                          <ExternalLink className="w-3 h-3 shrink-0" />
+                        </a>
+                      )}
+
+                    {result.business.meta.description && (
+                      <p className="text-xs text-slate-600 leading-relaxed line-clamp-2">
+                        {result.business.meta.description}
+                      </p>
+                    )}
+
+                    {result.thumbnail?.note && result.thumbnail.available && (
+                      <p className="text-[11px] text-slate-500">{result.thumbnail.note}</p>
+                    )}
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+                      {result.network.primaryIp && (
+                        <span>
+                          IP:{' '}
+                          <strong className="font-mono font-medium text-slate-800">
+                            {result.network.primaryIp}
+                          </strong>
+                        </span>
+                      )}
+                      {result.network.asnOrg && (
+                        <span className="truncate max-w-xs">
+                          Operator:{' '}
+                          <strong className="font-medium text-slate-800">
+                            {result.network.asnOrg}
+                          </strong>
+                        </span>
+                      )}
+                      {result.business.identifiers.nip.length > 0 && (
+                        <span>
+                          NIP:{' '}
+                          <strong className="font-mono font-medium text-slate-800">
+                            {result.business.identifiers.nip[0]}
+                          </strong>
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={onDownloadPdf}
+                      disabled={pdfLoading}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      {pdfLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileDown className="w-3.5 h-3.5" />
+                      )}
+                      <span>{pdfLoading ? 'Generowanie PDF...' : 'Pobierz pełny raport PDF'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Warnings from crawler / circuit breaker / WAF / stop */}
+          {result.warnings && result.warnings.length > 0 && (
+            <div className="space-y-2">
+              {result.warnings.map((w, idx) => {
+                const suggestsManual = w.includes('Wklej tekst / HTML');
+                return (
+                  <div
+                    key={idx}
+                    className="p-3.5 border border-amber-200 bg-amber-50/70 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
+                      <span>{w}</span>
+                    </div>
+                    {suggestsManual && reconInputMode === 'url' && (
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchToManualWithDomain(result.hostname)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-950 bg-white border border-amber-300 rounded-md hover:bg-amber-100 transition-colors whitespace-nowrap shrink-0 self-start sm:self-center"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Przejdź do „Wklej tekst / HTML”</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Resumable Series Action & Crawler Diagnostics Bar */}
+          {(summaryStats.pendingCount > 0 || result.diagnostics || summaryStats.scannedCount > 0) && (
+            <div className="p-4 border border-slate-200 rounded-xl bg-slate-50/60 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-slate-600 tabular-nums">
+                <button
+                  type="button"
+                  onClick={() => setShowCheckedPages((v) => !v)}
+                  className="inline-flex items-center gap-1.5 font-medium text-slate-800 hover:text-blue-700 transition-colors"
+                >
+                  <span>Przeskanowane podstrony ({summaryStats.scannedCount})</span>
+                  {showCheckedPages ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                </button>
+
+                {summaryStats.pendingCount > 0 && (
+                  <span>
+                    Kolejne do sprawdzenia:{' '}
+                    <strong className="font-mono text-slate-900">
+                      {summaryStats.pendingCount}
+                    </strong>
+                  </span>
+                )}
+
+                {result.diagnostics?.robotsChecked && (
+                  <span>
+                    robots.txt:{' '}
+                    <strong className="text-slate-800">
+                      {result.diagnostics.robotsFound ? 'respektowany' : 'brak'}
+                    </strong>
+                    {result.diagnostics.robotsBlockedCount > 0
+                      ? ` (pominięto ${result.diagnostics.robotsBlockedCount})`
+                      : ''}
+                    {result.diagnostics.robotsCrawlDelayMs
+                      ? ` · opóźnienie ${(result.diagnostics.robotsCrawlDelayMs / 1000).toFixed(1)}s`
+                      : ''}
+                  </span>
+                )}
+
+                {result.diagnostics && result.diagnostics.retriesPerformed > 0 && (
+                  <span>
+                    Ponowienia 429/503:{' '}
+                    <strong className="font-mono text-slate-900">
+                      {result.diagnostics.retriesPerformed}
+                    </strong>
+                  </span>
+                )}
+
+                {result.diagnostics && result.diagnostics.cookiesStored > 0 && (
+                  <span>
+                    Ciasteczka sesji:{' '}
+                    <strong className="font-mono text-slate-900">
+                      {result.diagnostics.cookiesStored}
+                    </strong>
+                  </span>
+                )}
+
+                {result.diagnostics?.circuitBreakerTripped && (
+                  <span className="font-medium text-amber-700">
+                    Circuit Breaker aktywowany
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {summaryStats.pendingCount > 0 && !loading && (
+                  <button
+                    type="button"
+                    onClick={onContinueNextBatch}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>
+                      Skanuj kolejną serię (+
+                      {Math.min(summaryStats.pendingCount, Math.max(1, parsedMaxSubpages || 30))})
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Expandable Scanned Subpages List */}
+          {showCheckedPages && (result.pagesScanned?.length || result.business.extraPagesChecked.length) > 0 && (
+            <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
+              <div className="px-4 py-2.5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between text-xs">
+                <span className="font-medium text-slate-700">
+                  Lista przeskanowanych stron ({result.pagesScanned?.length ?? result.business.extraPagesChecked.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowCheckedPages(false)}
+                  className="text-slate-500 hover:text-slate-900"
+                >
+                  Zwiń
+                </button>
+              </div>
+              <div className="overflow-x-auto max-h-80 overflow-y-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-slate-50/50 border-b border-slate-200 text-slate-500 sticky top-0">
+                    <tr>
+                      <th className="py-2 px-4 font-medium">Adres URL</th>
+                      <th className="py-2 px-3 font-medium">Tytuł / ścieżka</th>
+                      <th className="py-2 px-3 font-medium text-right whitespace-nowrap">Nowe dane</th>
+                      <th className="py-2 px-4 font-medium text-right whitespace-nowrap">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(result.pagesScanned && result.pagesScanned.length > 0
+                      ? result.pagesScanned
+                      : result.business.extraPagesChecked.map((u) => ({
+                          url: u,
+                          title: formatShortPath(u),
+                          status: 'ok' as const,
+                          emailsFound: 0,
+                          errorMessage: undefined,
+                        }))
+                    ).map((page) => (
+                      <tr key={page.url} className="hover:bg-slate-50/60">
+                        <td className="py-2 px-4 font-mono text-[11px] max-w-xs truncate">
+                          {isSafeHttpUrl(page.url) ? (
+                            <a
+                              href={page.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-blue-700 hover:underline inline-flex items-center gap-1"
+                            >
+                              <span className="truncate">{formatShortPath(page.url)}</span>
+                              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                            </a>
+                          ) : (
+                            <span className="text-slate-600">{page.url}</span>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 text-slate-700 max-w-xs truncate">
+                          {page.title || '—'}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700">
+                          {page.emailsFound > 0 ? `+${page.emailsFound}` : '0'}
+                        </td>
+                        <td className="py-2 px-4 text-right whitespace-nowrap">
+                          {page.status === 'ok' ? (
+                            <span className="text-emerald-700 font-medium">OK</span>
+                          ) : (
+                            <span className="text-amber-700" title={page.errorMessage}>
+                              Błąd
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* Section Filter Tabs & Report Actions */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -351,53 +1151,92 @@ export function ReconView({
             >
               {(
                 [
-                  { id: 'all', label: 'Wszystkie' },
-                  { id: 'business', label: '1. Firma i rejestry' },
-                  { id: 'files', label: '2. Pliki i archiwum' },
-                  { id: 'http', label: '3. HTTP i technologie' },
-                  { id: 'dns_tls', label: '4. DNS, RDAP i TLS' },
+                  { id: 'all' as const, label: 'Wszystkie', visible: true },
                   {
-                    id: 'subdomains',
-                    label: `5. Subdomeny (${result.ctSubdomains.totalUniqueSubdomains})`,
+                    id: 'business' as const,
+                    label: '1. Firma i rejestry',
+                    visible: resultModules.business || resultModules.registries,
                   },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={sectionTab === tab.id}
-                  onClick={() => setSectionTab(tab.id)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    sectionTab === tab.id
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+                  {
+                    id: 'files' as const,
+                    label: '2. Pliki i archiwum',
+                    visible:
+                      resultModules.publicFiles || resultModules.wayback || resultModules.ecosystem,
+                  },
+                  {
+                    id: 'http' as const,
+                    label: '3. HTTP i technologie',
+                    visible: resultModules.httpAndTech,
+                  },
+                  {
+                    id: 'dns_tls' as const,
+                    label: '4. DNS, RDAP i TLS',
+                    visible:
+                      resultModules.dns ||
+                      resultModules.tls ||
+                      resultModules.rdapDomain ||
+                      resultModules.network,
+                  },
+                  {
+                    id: 'subdomains' as const,
+                    label: `5. Subdomeny (${result.ctSubdomains.totalUniqueSubdomains})`,
+                    visible: resultModules.ctSubdomains,
+                  },
+                ]
+              )
+                .filter((tab) => tab.visible)
+                .map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeSectionTab === tab.id}
+                    onClick={() => setSectionTab(tab.id)}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      activeSectionTab === tab.id
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <span className="text-xs font-mono tabular-nums text-slate-500 mr-1">
                 {result.hostname} · {formatDuration(result.durationMs)}
               </span>
-              <button
-                type="button"
-                onClick={() => onSendToEmailScanner(result.finalUrl)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Mail className="w-3.5 h-3.5 text-slate-500" />
-                <span>Skanuj e-maile domeny</span>
-              </button>
+              {!result.finalUrl.startsWith('https://wklejona-tresc.local') && (
+                <button
+                  type="button"
+                  onClick={() => onSendToEmailScanner(result.finalUrl)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Mail className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Skanuj e-maile domeny</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleExportJson}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
               >
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-3.5 h-3.5 text-slate-500" />
                 <span>Eksportuj JSON</span>
+              </button>
+              <button
+                type="button"
+                onClick={onDownloadPdf}
+                disabled={pdfLoading}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+              >
+                {pdfLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <FileDown className="w-3.5 h-3.5" />
+                )}
+                <span>{pdfLoading ? 'Generowanie PDF...' : 'Pobierz PDF'}</span>
               </button>
             </div>
           </div>
@@ -405,7 +1244,7 @@ export function ReconView({
           {/* ================================================================= */}
           {/* SECTION 1: Dane kontaktowe i firmowe ze strony                    */}
           {/* ================================================================= */}
-          {showSection('business') && (
+          {showSection('business') && resultModules.business && (
             <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
               <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -414,10 +1253,21 @@ export function ReconView({
                     1. Dane kontaktowe, firmowe i metadane strony
                   </h2>
                 </div>
-                {result.business.extraPagesChecked.length > 0 && (
-                  <span className="text-xs text-slate-500">
-                    Sprawdzono także podstrony kontaktowe/prawne ({result.business.extraPagesChecked.length})
-                  </span>
+                {summaryStats.scannedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCheckedPages((v) => !v)}
+                    className="inline-flex items-center gap-1 text-xs text-slate-600 hover:text-blue-700 transition-colors"
+                  >
+                    <span>
+                      Przeszukane podstrony ({summaryStats.scannedCount})
+                    </span>
+                    {showCheckedPages ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
                 )}
               </div>
 
@@ -655,7 +1505,7 @@ export function ReconView({
           {/* ================================================================= */}
           {/* SECTION 2: Standardowe pliki publiczne domeny                     */}
           {/* ================================================================= */}
-          {showSection('files') && (
+          {showSection('files') && resultModules.publicFiles && (
             <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
               <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center gap-2">
                 <FileCode2 className="w-4 h-4 text-slate-500" />
@@ -729,7 +1579,7 @@ export function ReconView({
           {/* ================================================================= */}
           {/* SECTION 3: Nagłówki HTTP, bezpieczeństwo, technologie, ciasteczka */}
           {/* ================================================================= */}
-          {showSection('http') && (
+          {showSection('http') && resultModules.httpAndTech && (
             <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
               <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center gap-2">
                 <Server className="w-4 h-4 text-slate-500" />
@@ -916,10 +1766,15 @@ export function ReconView({
           {/* ================================================================= */}
           {/* SECTION 4: DNS i certyfikat SSL/TLS                               */}
           {/* ================================================================= */}
-          {showSection('dns_tls') && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {showSection('dns_tls') && (resultModules.dns || resultModules.tls) && (
+            <div
+              className={`grid grid-cols-1 gap-6 ${
+                resultModules.dns && resultModules.tls ? 'lg:grid-cols-2' : ''
+              }`}
+            >
               {/* DNS Panel */}
-              <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
+              {resultModules.dns && (
+                <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
                 <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Network className="w-4 h-4 text-slate-500" />
@@ -1100,10 +1955,12 @@ export function ReconView({
                     </div>
                   )}
                 </div>
-              </div>
+                </div>
+              )}
 
               {/* SSL / TLS Certificate Panel */}
-              <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
+              {resultModules.tls && (
+                <div className="border border-slate-200 rounded-xl bg-white overflow-hidden">
                 <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Lock className="w-4 h-4 text-slate-500" />
@@ -1223,16 +2080,19 @@ export function ReconView({
                   )}
                 </div>
               </div>
+              )}
             </div>
           )}
 
           {/* Extended OSINT, Registries, RDAP/ASN, Wayback, Ecosystem & Subdomains */}
           <ReconExtendedSections
             result={result}
-            showRegistries={showSection('business')}
-            showEcosystemAndWayback={showSection('files')}
-            showRdapAndNetwork={showSection('dns_tls')}
-            showSubdomains={showSection('subdomains')}
+            showRegistries={showSection('business') && resultModules.registries}
+            showWayback={showSection('files') && resultModules.wayback}
+            showEcosystem={showSection('files') && resultModules.ecosystem}
+            showRdap={showSection('dns_tls') && resultModules.rdapDomain}
+            showNetwork={showSection('dns_tls') && resultModules.network}
+            showSubdomains={showSection('subdomains') && resultModules.ctSubdomains}
           />
         </section>
       )}
@@ -1382,6 +2242,50 @@ export function ReconView({
           </div>
         </div>
       )}
+
+      {/* Homepage Thumbnail Full-Size Lightbox */}
+      {thumbnailLightboxOpen &&
+        result?.thumbnail?.available &&
+        isSafeImageDataUrl(result.thumbnail.dataUrl) && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Powiększony podgląd strony ${result.hostname}`}
+            className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-[1px] flex items-center justify-center p-4"
+            onClick={() => setThumbnailLightboxOpen(false)}
+          >
+            <div
+              className="w-full max-w-4xl max-h-[90vh] bg-white rounded-xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50/70">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-900 truncate">
+                    Miniaturka strony głównej · {result.hostname}
+                  </div>
+                  <div className="text-xs font-mono text-slate-500 truncate">
+                    {result.thumbnail.capturedUrl || result.finalUrl} ({result.thumbnail.provider})
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setThumbnailLightboxOpen(false)}
+                  aria-label="Zamknij podgląd miniaturki"
+                  className="p-1.5 text-slate-500 hover:text-slate-900 rounded-md"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-auto p-4 bg-slate-100 flex items-center justify-center">
+                <img
+                  src={result.thumbnail.dataUrl}
+                  alt={`Podgląd strony głównej ${result.hostname}`}
+                  className="max-w-full h-auto rounded-lg border border-slate-200 shadow-sm bg-white"
+                />
+              </div>
+            </div>
+          </div>
+        )}
     </div>
   );
 }

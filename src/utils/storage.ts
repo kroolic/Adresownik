@@ -1,15 +1,28 @@
 import {
   DEFAULT_CRAWLER_CONFIG,
+  DEFAULT_RECON_CONFIG,
   type CrawlerConfig,
+  type DomainReconResult,
   type ExtractedContact,
   type ExtractionResult,
+  type ReconConfig,
+  type ReconFeedLink,
+  type ReconKrsRegistryEntry,
+  type ReconSchemaEntity,
+  type ReconSocialLink,
+  type ReconVatRegistryEntry,
+  type ReconViesRegistryEntry,
+  type SavedReconRecord,
   type SavedScanRecord,
   type ScannedPageInfo,
 } from '../types.ts';
 
 const STORAGE_KEY = 'adresownik_scan_history_v1';
 const CRAWLER_CONFIG_KEY = 'adresownik_crawler_config_v1';
+const RECON_CONFIG_KEY = 'adresownik_recon_config_v1';
+const RECON_HISTORY_KEY = 'adresownik_recon_history_v1';
 const MAX_HISTORY_ITEMS = 25;
+const MAX_RECON_HISTORY_ITEMS = 12;
 
 export function loadCrawlerConfig(): CrawlerConfig {
   try {
@@ -29,6 +42,29 @@ export function loadCrawlerConfig(): CrawlerConfig {
 export function saveCrawlerConfig(config: CrawlerConfig): void {
   try {
     window.localStorage.setItem(CRAWLER_CONFIG_KEY, JSON.stringify(config));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadReconConfig(): ReconConfig {
+  try {
+    const raw = window.localStorage.getItem(RECON_CONFIG_KEY);
+    if (!raw) return { ...DEFAULT_RECON_CONFIG };
+    const parsed = JSON.parse(raw) as Partial<ReconConfig>;
+    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_RECON_CONFIG };
+    return {
+      ...DEFAULT_RECON_CONFIG,
+      ...parsed,
+    };
+  } catch {
+    return { ...DEFAULT_RECON_CONFIG };
+  }
+}
+
+export function saveReconConfig(config: ReconConfig): void {
+  try {
+    window.localStorage.setItem(RECON_CONFIG_KEY, JSON.stringify(config));
   } catch {
     // ignore storage errors
   }
@@ -235,4 +271,310 @@ export function updateRecordContacts(
   );
   saveScanHistory(next);
   return next;
+}
+
+// ---------------------------------------------------------------------------
+// Recon History & Resumable Crawl State
+// ---------------------------------------------------------------------------
+
+function compactReconForStorage(record: SavedReconRecord): SavedReconRecord {
+  const thumb = record.result.thumbnail;
+  const compactThumb =
+    thumb && thumb.dataUrl.length > 180_000
+      ? {
+          ...thumb,
+          available: false,
+          dataUrl: '',
+          note: 'Miniaturka pominięta w pamięci podręcznej przeglądarki (zbyt duży rozmiar).',
+        }
+      : thumb;
+
+  return {
+    ...record,
+    result: {
+      ...record.result,
+      thumbnail: compactThumb,
+      pendingUrls: record.result.pendingUrls?.slice(0, 1500),
+      publicFiles: record.result.publicFiles.map((f) => ({
+        ...f,
+        content: f.content.length > 12_000 ? f.content.slice(0, 12_000) : f.content,
+      })),
+    },
+  };
+}
+
+export function loadReconHistory(): SavedReconRecord[] {
+  try {
+    const raw = window.localStorage.getItem(RECON_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is SavedReconRecord =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as SavedReconRecord).id === 'string' &&
+        Boolean((item as SavedReconRecord).result) &&
+        Boolean((item as SavedReconRecord).result.business)
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveReconHistory(records: SavedReconRecord[]): void {
+  const trimmed = records.slice(0, MAX_RECON_HISTORY_ITEMS).map(compactReconForStorage);
+  try {
+    window.localStorage.setItem(RECON_HISTORY_KEY, JSON.stringify(trimmed));
+  } catch {
+    try {
+      window.localStorage.setItem(RECON_HISTORY_KEY, JSON.stringify(trimmed.slice(0, 4)));
+    } catch {
+      // ignore quota error
+    }
+  }
+}
+
+export function collectReconDomainState(
+  records: SavedReconRecord[],
+  rawUrl: string
+): {
+  baseRecord: SavedReconRecord | null;
+  visitedUrls: string[];
+  pendingUrls: string[];
+} {
+  const key = normalizeDomainKey(rawUrl);
+  if (!key) return { baseRecord: null, visitedUrls: [], pendingUrls: [] };
+
+  const matching = records.filter((rec) => {
+    const recKey = normalizeDomainKey(
+      rec.result.finalUrl || rec.result.targetUrl || rec.result.hostname
+    );
+    return recKey === key;
+  });
+
+  if (matching.length === 0) {
+    return { baseRecord: null, visitedUrls: [], pendingUrls: [] };
+  }
+
+  const visitedSet = new Set<string>();
+  const pendingSet = new Set<string>();
+
+  for (const rec of matching) {
+    for (const page of rec.result.pagesScanned || []) {
+      if (page.url) visitedSet.add(page.url);
+    }
+    for (const extraUrl of rec.result.business.extraPagesChecked || []) {
+      if (extraUrl) visitedSet.add(extraUrl);
+    }
+    if (rec.result.finalUrl) visitedSet.add(rec.result.finalUrl);
+  }
+
+  for (const rec of matching) {
+    for (const url of rec.result.pendingUrls || []) {
+      if (!visitedSet.has(url)) pendingSet.add(url);
+    }
+  }
+
+  return {
+    baseRecord: matching[0],
+    visitedUrls: Array.from(visitedSet).slice(0, 5000),
+    pendingUrls: Array.from(pendingSet).slice(0, 2500),
+  };
+}
+
+function canonicalPhoneMergeKey(phone: string): string {
+  let digits = phone.replace(/\D/g, '');
+  if (digits.startsWith('00') && digits.length >= 11) {
+    digits = digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith('48')) {
+    return digits.slice(2);
+  }
+  return digits;
+}
+
+function mergePhoneLists(prev: string[], next: string[]): string[] {
+  const map = new Map<string, string>();
+  const add = (p: string) => {
+    const key = canonicalPhoneMergeKey(p);
+    if (!key) return;
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, p);
+      return;
+    }
+    const existingScore = (existing.startsWith('+') ? 4 : 0) + (/[\s-()]/.test(existing) ? 2 : 0);
+    const nextScore = (p.startsWith('+') ? 4 : 0) + (/[\s-()]/.test(p) ? 2 : 0);
+    if (nextScore > existingScore) map.set(key, p);
+  };
+  for (const p of prev) add(p);
+  for (const p of next) add(p);
+  return Array.from(map.values());
+}
+
+export function mergeDomainReconResults(
+  previous: DomainReconResult,
+  incoming: DomainReconResult
+): DomainReconResult {
+  const mergeUniqueStrings = (a: string[], b: string[]): string[] =>
+    Array.from(new Set([...a, ...b]));
+
+  const socialMap = new Map<string, ReconSocialLink>();
+  for (const item of [...previous.business.socialLinks, ...incoming.business.socialLinks]) {
+    socialMap.set(item.url, item);
+  }
+
+  const feedMap = new Map<string, ReconFeedLink>();
+  for (const item of [...previous.business.feeds, ...incoming.business.feeds]) {
+    feedMap.set(item.url, item);
+  }
+
+  const schemaMap = new Map<string, ReconSchemaEntity>();
+  for (const item of [...previous.business.schemaEntities, ...incoming.business.schemaEntities]) {
+    schemaMap.set(`${item.type}|${item.name}`, item);
+  }
+
+  const pageMap = new Map<string, ScannedPageInfo>();
+  for (const p of previous.pagesScanned || []) {
+    pageMap.set(p.url || p.title, p);
+  }
+  for (const p of incoming.pagesScanned || []) {
+    pageMap.set(p.url || p.title, p);
+  }
+
+  const vatMap = new Map<string, ReconVatRegistryEntry>();
+  for (const v of [...previous.registries.vatList, ...incoming.registries.vatList]) {
+    vatMap.set(v.nip, v);
+  }
+  const krsMap = new Map<string, ReconKrsRegistryEntry>();
+  for (const k of [...previous.registries.krsList, ...incoming.registries.krsList]) {
+    krsMap.set(k.krs, k);
+  }
+  const viesMap = new Map<string, ReconViesRegistryEntry>();
+  for (const v of [...previous.registries.viesList, ...incoming.registries.viesList]) {
+    viesMap.set(v.vatCode, v);
+  }
+
+  const prevMod = previous.enabledModules;
+  const incMod = incoming.enabledModules;
+
+  const mergedEnabledModules: ReconConfig = {
+    screenshot: prevMod.screenshot || incMod.screenshot,
+    business: prevMod.business || incMod.business,
+    registries: prevMod.registries || incMod.registries,
+    publicFiles: prevMod.publicFiles || incMod.publicFiles,
+    httpAndTech: prevMod.httpAndTech || incMod.httpAndTech,
+    dns: prevMod.dns || incMod.dns,
+    tls: prevMod.tls || incMod.tls,
+    rdapDomain: prevMod.rdapDomain || incMod.rdapDomain,
+    network: prevMod.network || incMod.network,
+    ctSubdomains: prevMod.ctSubdomains || incMod.ctSubdomains,
+    wayback: prevMod.wayback || incMod.wayback,
+    ecosystem: prevMod.ecosystem || incMod.ecosystem,
+  };
+
+  const mergedMeta = {
+    title: incoming.business.meta.title || previous.business.meta.title,
+    description: incoming.business.meta.description || previous.business.meta.description,
+    canonical: incoming.business.meta.canonical || previous.business.meta.canonical,
+    language: incoming.business.meta.language || previous.business.meta.language,
+    generator: incoming.business.meta.generator || previous.business.meta.generator,
+    ogTitle: incoming.business.meta.ogTitle || previous.business.meta.ogTitle,
+    ogDescription: incoming.business.meta.ogDescription || previous.business.meta.ogDescription,
+    ogSiteName: incoming.business.meta.ogSiteName || previous.business.meta.ogSiteName,
+    ogType: incoming.business.meta.ogType || previous.business.meta.ogType,
+    ogImage: incoming.business.meta.ogImage || previous.business.meta.ogImage,
+    twitterCard: incoming.business.meta.twitterCard || previous.business.meta.twitterCard,
+    twitterSite: incoming.business.meta.twitterSite || previous.business.meta.twitterSite,
+  };
+
+  return {
+    ...incoming,
+    finalUrl: incoming.finalUrl || previous.finalUrl,
+    origin: incoming.origin || previous.origin,
+    hostname: incoming.hostname || previous.hostname,
+    apexDomain: incoming.apexDomain || previous.apexDomain,
+    enabledModules: mergedEnabledModules,
+    thumbnail:
+      incMod.screenshot && incoming.thumbnail?.available
+        ? incoming.thumbnail
+        : previous.thumbnail?.available
+          ? previous.thumbnail
+          : incoming.thumbnail || previous.thumbnail,
+    business: {
+      phones: mergePhoneLists(previous.business.phones, incoming.business.phones),
+      addresses: mergeUniqueStrings(previous.business.addresses, incoming.business.addresses),
+      openingHours: mergeUniqueStrings(previous.business.openingHours, incoming.business.openingHours),
+      identifiers: {
+        nip: mergeUniqueStrings(previous.business.identifiers.nip, incoming.business.identifiers.nip),
+        regon: mergeUniqueStrings(previous.business.identifiers.regon, incoming.business.identifiers.regon),
+        krs: mergeUniqueStrings(previous.business.identifiers.krs, incoming.business.identifiers.krs),
+        vatEu: mergeUniqueStrings(previous.business.identifiers.vatEu, incoming.business.identifiers.vatEu),
+      },
+      socialLinks: Array.from(socialMap.values()),
+      feeds: Array.from(feedMap.values()),
+      meta: mergedMeta,
+      schemaEntities: Array.from(schemaMap.values()),
+      extraPagesChecked: mergeUniqueStrings(
+        previous.business.extraPagesChecked,
+        incoming.business.extraPagesChecked
+      ),
+    },
+    publicFiles: incMod.publicFiles ? incoming.publicFiles : previous.publicFiles,
+    httpAndTech:
+      incMod.httpAndTech && incoming.httpAndTech.statusCode > 0
+        ? incoming.httpAndTech
+        : previous.httpAndTech,
+    dns: incMod.dns ? incoming.dns : previous.dns,
+    tls: incMod.tls ? incoming.tls : previous.tls,
+    rdapDomain: incMod.rdapDomain ? incoming.rdapDomain : previous.rdapDomain,
+    network: incMod.network ? incoming.network : previous.network,
+    ctSubdomains: incMod.ctSubdomains ? incoming.ctSubdomains : previous.ctSubdomains,
+    wayback: incMod.wayback ? incoming.wayback : previous.wayback,
+    ecosystem: incMod.ecosystem ? incoming.ecosystem : previous.ecosystem,
+    registries: {
+      checked: previous.registries.checked || incoming.registries.checked,
+      vatList: Array.from(vatMap.values()),
+      krsList: Array.from(krsMap.values()),
+      viesList: Array.from(viesMap.values()),
+      notes: mergeUniqueStrings(previous.registries.notes, incoming.registries.notes),
+    },
+    pagesScanned: Array.from(pageMap.values()),
+    pendingUrls: incoming.pendingUrls ?? [],
+    skippedAlreadyScanned: incoming.skippedAlreadyScanned ?? previous.skippedAlreadyScanned,
+    stoppedEarly: incoming.stoppedEarly,
+    warnings: incoming.warnings,
+    diagnostics: incoming.diagnostics || previous.diagnostics,
+  };
+}
+
+export function upsertReconRecord(
+  current: SavedReconRecord[],
+  result: DomainReconResult,
+  replaceRecordId?: string | null
+): { records: SavedReconRecord[]; active: SavedReconRecord } {
+  if (replaceRecordId) {
+    const exists = current.some((rec) => rec.id === replaceRecordId);
+    if (exists) {
+      const updated: SavedReconRecord = { id: replaceRecordId, result };
+      const rest = current.filter((rec) => rec.id !== replaceRecordId);
+      const next = [updated, ...rest].slice(0, MAX_RECON_HISTORY_ITEMS);
+      saveReconHistory(next);
+      return { records: next, active: updated };
+    }
+  }
+
+  const domainKey = normalizeDomainKey(result.finalUrl || result.targetUrl || result.hostname);
+  const existingByDomain = current.find(
+    (rec) =>
+      normalizeDomainKey(rec.result.finalUrl || rec.result.targetUrl || rec.result.hostname) ===
+      domainKey
+  );
+  const id = existingByDomain?.id || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const created: SavedReconRecord = { id, result };
+  const rest = current.filter((rec) => rec.id !== id);
+  const next = [created, ...rest].slice(0, MAX_RECON_HISTORY_ITEMS);
+  saveReconHistory(next);
+  return { records: next, active: created };
 }
