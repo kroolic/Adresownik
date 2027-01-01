@@ -139,6 +139,26 @@ export const RECON_DESCRIPTIONS = {
   gleifLei:
     '20-znakowy międzynarodowy identyfikator podmiotu prawnego (Legal Entity Identifier) z bazy GLEIF. Posiadają go przede wszystkim instytucje finansowe, spółki giełdowe i duże przedsiębiorstwa uczestniczące w transakcjach na rynkach kapitałowych.',
 
+  // Section 5B: Active Subdomains & Potential Takeover
+  activeSubdomainsSection:
+    'Weryfikacja aktywności subdomen odkrytych w rejestrach Certificate Transparency. Pokazuje, które subdomeny faktycznie odpowiadają przez HTTP/HTTPS (wraz z tytułem strony, adresem IP i CNAME) oraz wykrywa porzucone rekordy CNAME wskazujące na nieprzypisane usługi chmurowe (potencjalny subdomain takeover).',
+
+  // Section 6E: DPO / IOD & GDPR Privacy
+  dpoPrivacySection:
+    'Automatyczna analiza polityk prywatności, klauzul RODO i podstron kontaktowych w poszukiwaniu danych Inspektora Ochrony Danych (IOD / DPO) oraz Administratora Danych Osobowych. Ułatwia formalny kontakt w sprawach prywatności oraz weryfikację podmiotu odpowiedzialnego za dane.',
+
+  // Section 6F: GitHub Organization & Repositories
+  githubIntelSection:
+    'Pasywne sprawdzenie powiązanych publicznych organizacji i repozytoriów Open-Source w serwisie GitHub (bez klucza API). Ujawnia używane języki programowania, publiczne projekty techniczne oraz potwierdzone powiązanie konta z badaną domeną.',
+
+  // Visual OSINT Graph
+  osintGraphSection:
+    'Interaktywna mapa powiązań łącząca badaną domenę z odkrytymi subdomenami, infrastrukturą (IP/ASN/MX), wykrytymi usługami SaaS i kodami śledzącymi, podmiotami z rejestrów (VAT/KRS/IOD/GitHub) oraz kontaktami e-mail. Kliknij dowolny węzeł, aby zobaczyć jego szczegóły.',
+
+  // Combined PDF: Scanner Contacts
+  combinedContactsSection:
+    'Połączony wykaz publicznych adresów e-mail, dopasowanych adresatów, stanowisk oraz statusów weryfikacji MX pobranych w Skanerze strony dla tej samej domeny — zintegrowany w jednym raporcie audytowym PDF.',
+
   // PDF 11: Scanned subpages
   scannedPagesSection:
     'Wykaz adresów podstron pobranych i przeanalizowanych przez crawler w trakcie tego badania. Kolumna „Nowe dane” pokazuje, ile nowych numerów telefonów lub identyfikatorów firmowych (NIP/REGON/KRS) wykryto na danej podstronie.',

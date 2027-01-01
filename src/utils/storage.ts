@@ -199,9 +199,17 @@ export function mergeExtractionResults(
       next.recipientName.trim().length > 0 &&
       existing.recipientName.trim().length === 0
     ) {
-      contactMap.set(next.email, next);
-    } else if (!existing.role && next.role) {
-      contactMap.set(next.email, { ...existing, role: next.role });
+      contactMap.set(next.email, {
+        ...next,
+        role: next.role || existing.role,
+        verification: next.verification || existing.verification,
+      });
+    } else if ((!existing.role && next.role) || (!existing.verification && next.verification)) {
+      contactMap.set(next.email, {
+        ...existing,
+        role: existing.role || next.role,
+        verification: next.verification || existing.verification,
+      });
     }
   }
 
@@ -471,6 +479,8 @@ export function mergeDomainReconResults(
     screenshot: prevMod.screenshot || incMod.screenshot,
     business: prevMod.business || incMod.business,
     registries: prevMod.registries || incMod.registries,
+    dpoAndPrivacy: Boolean(prevMod.dpoAndPrivacy || incMod.dpoAndPrivacy),
+    githubIntel: Boolean(prevMod.githubIntel || incMod.githubIntel),
     emailIntel: prevMod.emailIntel || incMod.emailIntel,
     saasAndTracking: prevMod.saasAndTracking || incMod.saasAndTracking,
     documentMeta: prevMod.documentMeta || incMod.documentMeta,
@@ -482,6 +492,7 @@ export function mergeDomainReconResults(
     rdapDomain: prevMod.rdapDomain || incMod.rdapDomain,
     network: prevMod.network || incMod.network,
     ctSubdomains: prevMod.ctSubdomains || incMod.ctSubdomains,
+    activeSubdomains: Boolean(prevMod.activeSubdomains || incMod.activeSubdomains),
     wayback: prevMod.wayback || incMod.wayback,
     ecosystem: prevMod.ecosystem || incMod.ecosystem,
   };
@@ -561,6 +572,20 @@ export function mergeDomainReconResults(
       incMod.reputation && incoming.reputation
         ? incoming.reputation
         : previous.reputation || incoming.reputation,
+    activeSubdomains:
+      incMod.activeSubdomains && incoming.activeSubdomains
+        ? incoming.activeSubdomains
+        : previous.activeSubdomains || incoming.activeSubdomains,
+    dpoAndPrivacy:
+      incMod.dpoAndPrivacy && incoming.dpoAndPrivacy?.found
+        ? incoming.dpoAndPrivacy
+        : previous.dpoAndPrivacy?.found
+          ? previous.dpoAndPrivacy
+          : incoming.dpoAndPrivacy || previous.dpoAndPrivacy,
+    githubIntel:
+      incMod.githubIntel && incoming.githubIntel
+        ? incoming.githubIntel
+        : previous.githubIntel || incoming.githubIntel,
     registries: {
       checked: previous.registries.checked || incoming.registries.checked,
       vatList: Array.from(vatMap.values()),

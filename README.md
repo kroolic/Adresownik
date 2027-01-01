@@ -2,7 +2,7 @@
 
 **Adresownik** to otwarte narzędzie (open-source) do automatycznego wyszukiwania publicznych adresów e-mail wraz z dopasowaniem nazw adresatów oraz do przeprowadzania **pasywnego rekonesansu OSINT domen internetowych** — całkowicie **bez płatnych kluczy API** i z możliwością wygenerowania kompletnego raportu **PDF** z opisem znaczenia każdej wykrytej informacji.
 
-> **Wersja:** `1.8.1` · **Repozytorium:** https://github.com/kroolic/adresownik · **Stack:** React 19, TypeScript, Vite, Tailwind CSS, Node.js, Express, PDFKit
+> **Wersja:** `1.9.0` · **Repozytorium:** https://github.com/kroolic/adresownik · **Stack:** React 19, TypeScript, Vite, Tailwind CSS, Node.js, Express, PDFKit, write-excel-file (`.xlsx`)
 
 ---
 
@@ -11,15 +11,16 @@
 ### 1. Skaner adresów e-mail i adresatów
 - **Automatyczna ekstrakcja e-maili** ze stron WWW: zwykły tekst HTML, linki `mailto:`, dane strukturalne JSON-LD (Schema.org), zapisy zamaskowane (`[at]`, `(at)`, `[małpa]`, `[dot]`, `[kropka]`) oraz dekodowanie ochrony Cloudflare (`data-cfemail` / `/cdn-cgi/l/email-protection`).
 - **Inteligentne dopasowanie adresatów**: rozpoznawanie imion, nazwisk, stanowisk oraz automatyczna klasyfikacja na **Osoby** i **Działy / Firmę**.
+- **Weryfikacja jakości znalezionych e-maili (bez wysyłki)**: sprawdzanie składni, aktywnych rekordów DNS `MX` (oraz Null MX i rezerwowych `A`/`AAAA`), wykrywanie domen tymczasowych (`disposable`), darmowej poczty (`webmail`), adresów automatycznych (`no-reply`) i skrzynek działowych (`role-based`) z punktacją `0–100` oraz sortowalną kolumną **Jakość (MX)** — bez wysyłania żadnych wiadomości.
 - **Pobieranie e-maili z subdomen `crt.sh` (limit `10 / 20 / 50 / 100` lub własna liczba)**: podczas skanowania domeny głównej aplikacja automatycznie odpytuje logi Certificate Transparency (`crt.sh` / CertSpotter), odfiltrowuje adresy techniczne (np. `smtp`, `ns`, `cdn`), sprawdza wybraną liczbę (od `1` do `100`) aktywnych subdomen WWW oraz ich główne podstrony kontaktowe i przypisuje znalezione kontakty do konkretnej subdomeny źródłowej.
 - **Przyrostowe skanowanie partiami (do 1000 podstron)**: pasek postępu na żywo, zapamiętywanie już odwiedzonych adresów dla danej domeny, przycisk **„Skanuj kolejne”** oraz możliwość zatrzymania w dowolnym momencie z zachowaniem wyników.
 - **Podgląd `robots.txt` i `security.txt`**: szybkie otwieranie i kopiowanie zawartości plików kontrolnych domeny bezpośrednio z formularza skanera.
 - **Tryb „Wklej tekst / HTML”**: ręczna analiza skopiowanej treści dla stron wymagających logowania lub chronionych przez WAF/Cloudflare.
 - **11 konfigurowalnych zabezpieczeń crawlera**: respektowanie `robots.txt` i `Crawl-delay`, Rate Limiter, Exponential Backoff dla `429`/`503`, Circuit Breaker, własny User-Agent, kompresja HTTP, Cookie Jar sesji, kontrola przekierowań, normalizacja URL (usuwanie `utm_*`), limity czasu oraz wykrywanie publicznych endpointów API / `security.txt`.
-- **Edycja i eksport**: edycja nazw/stanowisk w tabeli, niezależne sortowanie po każdej kolumnie, wyszukiwanie i filtrowanie, lokalna historia w przeglądarce oraz eksport na dysk do **CSV** (UTF-8 BOM — gotowy dla Excela) i **JSON**.
+- **Edycja i eksport (Excel `.xlsx`, CSV, JSON)**: edycja nazw/stanowisk w tabeli, niezależne sortowanie po każdej kolumnie, wyszukiwanie i filtrowanie, lokalna historia w przeglądarce oraz eksport na dysk do wieloarkuszowego **Excela (`.xlsx` — 4 arkusze: Wszystkie kontakty, Osoby, Działy i ogólne, Podsumowanie)**, **CSV** (UTF-8 BOM) i **JSON**.
 
-### 2. Rekonesans domeny (OSINT bez kluczy API)
-Każdy z **16 modułów** można niezależnie włączać/wyłączać przełącznikami **TAK / NIE**, a wyniki prezentowane są z **czytelnym opisem po polsku** (co to za dane i co oznaczają w praktyce):
+### 2. Rekonesans domeny (OSINT bez kluczy API) i Graf powiązań
+Każdy z **19 modułów** można niezależnie włączać/wyłączać przełącznikami **TAK / NIE**, a wyniki prezentowane są z **czytelnym opisem po polsku** (co to za dane i co oznaczają w praktyce):
 
 | Obszar | Zakres analizowanych danych |
 | --- | --- |
@@ -31,19 +32,22 @@ Każdy z **16 modułów** można niezależnie włączać/wyłączać przełączn
 | **HTTP i technologia** | Łańcuch przekierowań, nagłówki serwera, audyt nagłówków bezpieczeństwa (HSTS, CSP, X-Frame-Options, Referrer-Policy, Permissions-Policy), wykrywanie CMS/frameworków/CDN/analityki, analiza flag `Set-Cookie` |
 | **DNS i SSL/TLS** | Rekordy A, AAAA, CNAME, MX (z rozpoznaniem dostawcy poczty), NS, TXT, SPF, DMARC, CAA; pełny certyfikat TLS i lista domen SAN |
 | **RDAP / WHOIS i Sieć** | Rejestrator, abonent, daty rejestracji/wygaśnięcia, DNSSEC, statusy; IP, Reverse DNS (PTR), ASN, BGP, CIDR, kraj |
-| **Subdomeny CT** | Pasywne odkrywanie subdomen z Certificate Transparency (`crt.sh` / CertSpotter) z filtrowaniem i kopiowaniem |
+| **Subdomeny CT i aktywny skan HTTP** | Pasywne odkrywanie subdomen z `crt.sh` / CertSpotter oraz aktywne sprawdzanie żywych subdomen (kod HTTP, IP, CNAME, tytuł strony) z wykrywaniem ryzyka **Subdomain Takeover** dla 14 dostawców chmurowych |
+| **Inspektor Ochrony Danych (IOD / RODO)** | Automatyczne wykrywanie danych IOD/DPO (imiona, e-maile `iod@`/`rodo@`/`dpo@`, telefony), wzmianek o Administratorze Danych Osobowych (ADO), linków do polityk prywatności i fragmentów klauzul |
+| **GitHub — organizacje i repozytoria** | Bezkluczowe wyszukiwanie powiązanych organizacji/użytkowników GitHub, statystyk konta, głównych języków kodu oraz top publicznych repozytoriów |
 | **Analityka e-mail i poczty** | Wzorzec firmowych e-maili, powiązane domeny, profile Gravatar, klucze OpenPGP (WKD / `keys.openpgp.org`), 16 selektorów DKIM, MTA-STS, TLS-RPT |
 | **SaaS, analityka i odciski** | Rozpoznawanie usług SaaS z rekurencyjnego SPF i DNS TXT, wykrywanie ID śledzących (GTM, GA4, Ads, Meta Pixel, Clarity, Hotjar), OpenID Connect SSO, `llms.txt`, `gpc.json`, hash Favicon (SHA-256 i MurmurHash3) |
 | **Metadane PDF** | Analiza publicznych plików PDF ze strony (autor, program tworzący, producent, tytuł, daty utworzenia i modyfikacji) |
 | **Reputacja i GLEIF** | Sprawdzanie list reputacyjnych DNSBL (IP i domena) oraz bezkluczowy rejestr podmiotów prawnych GLEIF (LEI) |
-| **Eksport raportu** | Pełny raport **PDF** (z polskimi znakami, logo, miniaturką strony i opisami każdego punktu) oraz eksport surowego **JSON** |
+| **Wizualna mapa powiązań (Graf OSINT)** | Interaktywny graf wektorowy (zoom, przesuwanie, filtrowanie kategorii, inspektor szczegółów, eksport **SVG**) łączący domenę z subdomenami, IP/ASN/MX, SaaS, rejestrami/IOD/GitHub i e-mailami |
+| **Wspólny raport PDF i JSON** | Pełny raport **PDF** (z polskimi znakami, logo, miniaturką strony i opisami każdego punktu) z opcją dołączenia kontaktów e-mail ze Skanera (wraz z weryfikacją MX) oraz eksport surowego **JSON** |
 
 ### 3. Instrukcja obsługi PDF, nawigacja, logo i ergonomia pracy
-- **Pełna instrukcja obsługi w PDF**: pobierana jednym kliknięciem z górnego paska, panelu bocznego oraz okna wersji — zawiera szczegółowy opis wszystkich funkcji Skanera, 11 ustawień crawlera, 16 modułów OSINT, wdrożenia w `/adresownik` oraz automatycznie synchronizowany rozdział z historią zmian każdej wersji.
+- **Pełna instrukcja obsługi w PDF**: pobierana jednym kliknięciem z górnego paska, panelu bocznego oraz okna wersji — zawiera szczegółowy opis wszystkich funkcji Skanera (w tym weryfikacji MX i eksportu `.xlsx`), 11 ustawień crawlera, 19 modułów OSINT, grafu powiązań, wspólnego PDF, wdrożenia w `/adresownik` oraz automatycznie synchronizowany rozdział z historią zmian każdej wersji.
 - **Logo aplikacji i szybki powrót na stronę główną**: wektorowe logo Adresownika widoczne na stronie głównej (Skaner i Rekonesans), w panelu bocznym, ikonie `favicon` i dokumentach PDF, a także jako **klikalny przycisk w górnym pasku nawigacyjnym** przenoszący użytkownika z dowolnego widoku na stronę główną aplikacji.
 - **Przełącznik Tryb nocny / Tryb dzienny**: pełny motyw jasny i ciemny przełączany z górnego paska i zapamiętywany w przeglądarce bez migotania przy ładowaniu.
-- **Dymki informacyjne `(i)` przy każdej opcji**: szczegółowe podpowiedzi otwierane kliknięciem przy każdym przełączniku w Skanerze (w tym przy opcji subdomen `crt.sh`), 11 ustawieniach crawlera i 16 modułach Rekonesansu.
-- **Prywatność i eksport na dysk**: historia skanowań zapisywana jest wyłącznie lokalnie w przeglądarce (`localStorage`) bez przechowywania wyników użytkowników na serwerze, a pełne dane można w każdej chwili wyeksportować na dysk jako **CSV**, **JSON** lub **PDF**.
+- **Dymki informacyjne `(i)` przy każdej opcji**: szczegółowe podpowiedzi otwierane kliknięciem przy każdym przełączniku w Skanerze (w tym przy opcji subdomen `crt.sh`), 11 ustawieniach crawlera i 19 modułach Rekonesansu.
+- **Prywatność i eksport na dysk**: historia skanowań zapisywana jest wyłącznie lokalnie w przeglądarce (`localStorage`) bez przechowywania wyników użytkowników na serwerze, a pełne dane można w każdej chwili wyeksportować na dysk jako **Excel (`.xlsx`)**, **CSV**, **JSON**, **SVG** lub **PDF**.
 
 ---
 
@@ -138,29 +142,34 @@ Aplikacja jest domyślnie skonfigurowana pod katalog `/adresownik/` (`base: '/ad
 │   ├── version.ts                     # Wersjonowanie aplikacji (SemVer), historia zmian i link GitHub
 │   ├── components/
 │   │   ├── AppLogo.tsx                # Wektorowe logo aplikacji
-│   │   ├── ContactsTable.tsx          # Tabela kontaktów (sortowanie, filtry, edycja, eksport CSV/JSON)
+│   │   ├── ContactsTable.tsx          # Tabela kontaktów (weryfikacja MX, sortowanie, edycja, Excel .xlsx/CSV/JSON)
 │   │   ├── CrawlerSettingsPanel.tsx   # Panel 11 ustawień crawlera z dymkami (i)
 │   │   ├── HistoryView.tsx            # Lokalna historia skanowań w przeglądarce
 │   │   ├── InfoPopover.tsx            # Dymki szczegółowej pomocy (i) przy wszystkich opcjach
-│   │   ├── ReconView.tsx              # Główny raport rekonesansu domeny
-│   │   ├── ReconConfigPanel.tsx       # Przełączniki TAK/NIE dla 16 modułów OSINT z dymkami (i)
+│   │   ├── OsintGraph.tsx             # Interaktywna wizualna mapa powiązań (Graf OSINT + eksport SVG)
+│   │   ├── ReconView.tsx              # Główny raport rekonesansu domeny i wspólny eksport PDF
+│   │   ├── ReconConfigPanel.tsx       # Przełączniki TAK/NIE dla 19 modułów OSINT z dymkami (i)
 │   │   ├── ReconExtendedSections.tsx  # Sekcje rejestrów, Wayback, ekosystemu, RDAP, IP/ASN, CT
 │   │   ├── ReconDeepOsintSections.tsx # Sekcje e-mail intel, SaaS/SPF, metadanych PDF, DNSBL, GLEIF
+│   │   ├── ReconAdvancedSections.tsx  # Sekcje aktywnych subdomen (Takeover), IOD/RODO oraz GitHub
 │   │   ├── Sidebar.tsx                # Panel boczny, historia skanowań, instrukcja PDF i okno wersji
 │   │   ├── SiteFileModal.tsx          # Podgląd plików robots.txt i security.txt
 │   │   └── ...
 │   ├── utils/
 │   │   ├── optionHelp.ts              # Wspólny słownik opisów opcji (dymki UI + instrukcja PDF)
 │   │   ├── reconDescriptions.ts       # Słownik opisów znaczenia danych (wspólny dla UI i PDF)
+│   │   ├── excelExport.ts             # Generator 4-arkuszowego pliku Microsoft Excel (.xlsx)
 │   │   ├── export.ts                  # Formatowanie ścieżek/subdomen, CSV (BOM), JSON
 │   │   └── storage.ts                 # Lokalny zapis historii i wznawianie skanowania (localStorage)
 │   └── server/
+│       ├── emailVerify.ts             # Bezwysyłkowa weryfikacja jakości e-maili (DNS MX, disposable, score)
 │       ├── extractor.ts               # Ekstraktor e-maili, adresatów i skaner subdomen crt.sh (1–100)
 │       ├── manualPdf.ts               # Generator pełnej instrukcji obsługi PDF z historią zmian
 │       ├── recon.ts                   # Orkiestrator pasywnego rekonesansu domeny
 │       ├── reconExtra.ts              # RDAP, IP/ASN, CT (crt.sh), VAT MF, KRS, VIES, Wayback
 │       ├── reconDeepOsint.ts          # Gravatar, OpenPGP, DKIM, MTA-STS, SaaS/SPF, PDF meta, DNSBL, GLEIF
-│       ├── reconPdf.ts                # Generator pełnego raportu PDF (PDFKit)
+│       ├── reconAdvancedOsint.ts      # Aktywne subdomeny (HTTP/Takeover), IOD/RODO oraz GitHub API
+│       ├── reconPdf.ts                # Generator pełnego i wspólnego (OSINT + e-maile) raportu PDF
 │       ├── reconThumbnail.ts          # Pobieranie miniaturki strony głównej
 │       ├── safeFetch.ts               # Bezpieczne pobieranie HTTP z walidacją publicznych IP i timeoutami
 │       └── robots.ts                  # Parser i cache reguł robots.txt (RFC 9309)

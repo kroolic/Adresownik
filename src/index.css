@@ -54,7 +54,8 @@ html.dark .bg-slate-50 {
 
 html.dark .bg-slate-50\/70,
 html.dark .bg-slate-50\/60,
-html.dark .bg-slate-50\/50 {
+html.dark .bg-slate-50\/50,
+html.dark .bg-slate-50\/40 {
   background-color: rgba(17, 27, 46, 0.78);
 }
 
@@ -245,9 +246,15 @@ html.dark .text-amber-900 {
   color: #fcd34d;
 }
 
+html.dark .hover\:bg-blue-100:hover {
+  background-color: rgba(30, 64, 175, 0.38);
+}
+
 html.dark .bg-red-50,
 html.dark .bg-red-50\/70,
-html.dark .bg-red-50\/60 {
+html.dark .bg-red-50\/60,
+html.dark .bg-red-50\/40,
+html.dark .bg-red-100 {
   background-color: rgba(127, 29, 29, 0.3);
 }
 
@@ -263,6 +270,45 @@ html.dark .hover\:text-red-950:hover {
   color: #fca5a5;
 }
 
+html.dark .bg-sky-50 {
+  background-color: rgba(12, 74, 110, 0.3);
+}
+
+html.dark .border-sky-200 {
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+html.dark .text-sky-700,
+html.dark .text-sky-800 {
+  color: #7dd3fc;
+}
+
+html.dark .bg-violet-50 {
+  background-color: rgba(76, 29, 149, 0.3);
+}
+
+html.dark .border-violet-200 {
+  border-color: rgba(167, 139, 250, 0.35);
+}
+
+html.dark .text-violet-700,
+html.dark .text-violet-800 {
+  color: #c4b5fd;
+}
+
+html.dark .bg-rose-50 {
+  background-color: rgba(136, 19, 55, 0.3);
+}
+
+html.dark .border-rose-200 {
+  border-color: rgba(251, 113, 133, 0.35);
+}
+
+html.dark .text-rose-700,
+html.dark .text-rose-800 {
+  color: #fda4af;
+}
+
 html.dark .bg-indigo-50,
 html.dark .bg-purple-50 {
   background-color: rgba(49, 46, 129, 0.28);
@@ -271,6 +317,11 @@ html.dark .bg-purple-50 {
 html.dark .text-indigo-700,
 html.dark .text-purple-700 {
   color: #a5b4fc;
+}
+
+/* OSINT Graph SVG labels in Dark Mode */
+html.dark .fill-slate-800 {
+  fill: #e2e8f0;
 }
 
 /* Inputs, selects, textareas & popovers */

@@ -100,17 +100,60 @@ function escapeCsvCell(value: string): string {
   return safe;
 }
 
+export function labelVerificationStatus(status?: string): string {
+  switch (status) {
+    case 'valid':
+      return 'Zweryfikowany (MX OK)';
+    case 'risky':
+      return 'Ryzykowny / Ograniczony';
+    case 'invalid':
+      return 'Błędny / Brak MX';
+    default:
+      return 'Niesprawdzony';
+  }
+}
+
 export function contactsToCsv(contacts: ExtractedContact[]): string {
-  const header = ['Adresat', 'Stanowisko / Dział', 'Adres e-mail', 'Typ', 'Źródło nazwy', 'Strona źródłowa'];
-  const rows = contacts.map((c) => [
-    escapeCsvCell(c.recipientName),
-    escapeCsvCell(c.role),
-    escapeCsvCell(c.email),
-    escapeCsvCell(labelCategory(c.category)),
-    escapeCsvCell(labelNameSource(c.nameSource)),
-    escapeCsvCell(c.sourceUrl),
-  ]);
-  // UTF-8 BOM + semicolon or comma (comma is universal standard, BOM fixes Polish diacritics in Excel)
+  const hasAnyVerification = contacts.some((c) => Boolean(c.verification));
+  const header = hasAnyVerification
+    ? [
+        'Adresat',
+        'Stanowisko / Dział',
+        'Adres e-mail',
+        'Typ',
+        'Jakość (MX)',
+        'Serwer MX',
+        'Źródło nazwy',
+        'Strona źródłowa',
+      ]
+    : ['Adresat', 'Stanowisko / Dział', 'Adres e-mail', 'Typ', 'Źródło nazwy', 'Strona źródłowa'];
+
+  const rows = contacts.map((c) =>
+    hasAnyVerification
+      ? [
+          escapeCsvCell(c.recipientName),
+          escapeCsvCell(c.role),
+          escapeCsvCell(c.email),
+          escapeCsvCell(labelCategory(c.category)),
+          escapeCsvCell(
+            c.verification
+              ? `${labelVerificationStatus(c.verification.status)} (${c.verification.score}/100)`
+              : 'Niesprawdzony'
+          ),
+          escapeCsvCell(c.verification?.mxHosts[0] || ''),
+          escapeCsvCell(labelNameSource(c.nameSource)),
+          escapeCsvCell(c.sourceUrl),
+        ]
+      : [
+          escapeCsvCell(c.recipientName),
+          escapeCsvCell(c.role),
+          escapeCsvCell(c.email),
+          escapeCsvCell(labelCategory(c.category)),
+          escapeCsvCell(labelNameSource(c.nameSource)),
+          escapeCsvCell(c.sourceUrl),
+        ]
+  );
+  // UTF-8 BOM + comma (universal standard, BOM fixes Polish diacritics in Excel)
   return `\uFEFF${[header.map(escapeCsvCell).join(','), ...rows.map((r) => r.join(','))].join('\r\n')}`;
 }
 
@@ -126,7 +169,10 @@ export function triggerFileDownload(content: string, filename: string, mimeType:
   setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 }
 
-export function buildExportFilename(siteName: string, ext: 'csv' | 'json' | 'pdf'): string {
+export function buildExportFilename(
+  siteName: string,
+  ext: 'csv' | 'json' | 'pdf' | 'xlsx' | 'svg'
+): string {
   const slug = (siteName || 'adresy')
     .toLowerCase()
     .normalize('NFD')

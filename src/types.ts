@@ -64,6 +64,23 @@ export interface CrawlDiagnostics {
   ctSubdomainEmailsFound?: number;
 }
 
+export type EmailVerificationStatus = 'valid' | 'risky' | 'invalid';
+
+export interface EmailVerificationInfo {
+  status: EmailVerificationStatus;
+  score: number; // 0..100
+  syntaxValid: boolean;
+  hasMx: boolean;
+  hasFallbackA: boolean;
+  mxHosts: string[];
+  isDisposable: boolean;
+  isFreeProvider: boolean;
+  isRoleBased: boolean;
+  isNoReply: boolean;
+  reasons: string[];
+  checkedAt: string;
+}
+
 export interface ExtractedContact {
   email: string;
   recipientName: string;
@@ -74,6 +91,7 @@ export interface ExtractedContact {
   sourceUrl: string;
   sourcePageTitle: string;
   contextSnippet: string;
+  verification?: EmailVerificationInfo;
 }
 
 export interface ScannedPageInfo {
@@ -551,10 +569,78 @@ export interface ReconReputationInfo {
   note?: string;
 }
 
+export interface ReconActiveSubdomainEntry {
+  hostname: string;
+  alive: boolean;
+  httpStatus: number | null;
+  finalUrl: string;
+  pageTitle: string;
+  ipAddresses: string[];
+  cnameTarget: string;
+  potentialTakeover: boolean;
+  takeoverHint?: string;
+  responseTimeMs: number | null;
+}
+
+export interface ReconActiveSubdomainsInfo {
+  checkedCount: number;
+  aliveCount: number;
+  takeoverRiskCount: number;
+  entries: ReconActiveSubdomainEntry[];
+  note?: string;
+}
+
+export interface ReconDpoPrivacyInfo {
+  found: boolean;
+  dpoNames: string[];
+  dpoEmails: string[];
+  dpoPhones: string[];
+  controllerMentions: string[];
+  privacyUrls: string[];
+  excerpts: string[];
+  note?: string;
+}
+
+export interface ReconGithubRepo {
+  name: string;
+  fullName: string;
+  description: string;
+  language: string;
+  stars: number;
+  forks: number;
+  updatedAt: string;
+  url: string;
+}
+
+export interface ReconGithubOrgProfile {
+  login: string;
+  name: string;
+  type: 'Organization' | 'User';
+  bio: string;
+  website: string;
+  email: string;
+  location: string;
+  publicRepos: number;
+  followers: number;
+  profileUrl: string;
+  matchReason: string;
+  repos: ReconGithubRepo[];
+  languages: string[];
+}
+
+export interface ReconGithubIntelInfo {
+  found: boolean;
+  profiles: ReconGithubOrgProfile[];
+  rateLimited?: boolean;
+  note?: string;
+}
+
 export interface ReconConfig {
   screenshot: boolean;
   business: boolean;
   registries: boolean;
+  dpoAndPrivacy: boolean;
+  githubIntel: boolean;
   emailIntel: boolean;
   saasAndTracking: boolean;
   documentMeta: boolean;
@@ -566,6 +652,7 @@ export interface ReconConfig {
   rdapDomain: boolean;
   network: boolean;
   ctSubdomains: boolean;
+  activeSubdomains: boolean;
   wayback: boolean;
   ecosystem: boolean;
 }
@@ -574,6 +661,8 @@ export const DEFAULT_RECON_CONFIG: ReconConfig = {
   screenshot: true,
   business: true,
   registries: true,
+  dpoAndPrivacy: true,
+  githubIntel: true,
   emailIntel: true,
   saasAndTracking: true,
   documentMeta: true,
@@ -585,6 +674,7 @@ export const DEFAULT_RECON_CONFIG: ReconConfig = {
   rdapDomain: true,
   network: true,
   ctSubdomains: true,
+  activeSubdomains: true,
   wayback: true,
   ecosystem: true,
 };
@@ -636,6 +726,9 @@ export interface DomainReconResult {
   saasAndTracking?: ReconSaasAndTrackingInfo;
   documentMeta?: ReconDocumentMetaInfo;
   reputation?: ReconReputationInfo;
+  activeSubdomains?: ReconActiveSubdomainsInfo;
+  dpoAndPrivacy?: ReconDpoPrivacyInfo;
+  githubIntel?: ReconGithubIntelInfo;
   pagesScanned?: ScannedPageInfo[];
   pendingUrls?: string[];
   skippedAlreadyScanned?: number;

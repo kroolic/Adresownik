@@ -59,6 +59,14 @@ export const RECON_TOGGLE_HELP = {
       'Pozwala w kilka sekund uzyskać oficjalną nazwę podmiotu, status podatnika VAT, adres siedziby, reprezentantów/zarząd, główny kod PKD i kapitał zakładowy — nawet gdy sama strona WWW blokuje automatyczne roboty (Cloudflare/WAF).',
     tip: 'Wyłącz, jeśli chcesz jedynie szybko wyciągnąć surowe numery telefonów i NIP z tekstu bez wykonywania zapytań do rejestrów.',
   },
+  includeScannerEmailsInPdf: {
+    title: 'Wspólny raport PDF (OSINT + e-maile ze Skanera)',
+    description:
+      'Dołącza do generowanego raportu PDF rekonesansu pełną tabelę adresów e-mail, adresatów, stanowisk i wyników weryfikacji MX zapisanych w Skanerze dla tej samej domeny.',
+    details:
+      'Jeśli najpierw przeskanowałeś stronę w zakładce „Skaner strony”, oba wyniki łączą się automatycznie w jeden spójny dokument audytowy PDF.',
+    tip: 'Możesz wyłączyć tę opcję, jeśli chcesz wyeksportować sam raport techniczny/rejestrowy bez listy adresów e-mail.',
+  },
 } satisfies Record<string, OptionHelpEntry>;
 
 export const RECON_MODULE_HELP: Record<keyof ReconConfig, OptionHelpEntry> = {
@@ -85,6 +93,22 @@ export const RECON_MODULE_HELP: Record<keyof ReconConfig, OptionHelpEntry> = {
     details:
       'Sprawdza Białą Listę VAT Ministerstwa Finansów (status czynnego podatnika VAT, liczba rachunków, reprezentanci), otwarte API KRS (zarząd, PKD, kapitał zakładowy, forma prawna) oraz system EU VIES (aktywność VAT-UE). Generuje też gotowe skróty do wyszukiwarek CEIDG i GUS REGON.',
     tip: 'Wymaga włączonego modułu „Dane firmowe” (skąd pobierane są NIP/REGON/KRS) lub wklejenia danych w trybie ręcznym.',
+  },
+  dpoAndPrivacy: {
+    title: 'Inspektor Ochrony Danych (IOD / DPO) i RODO',
+    description:
+      'Analizuje politykę prywatności, klauzule informacyjne RODO i podstrony kontaktowe w poszukiwaniu wyznaczonego Inspektora Ochrony Danych (IOD/DPO) oraz Administratora Danych.',
+    details:
+      'Wyciąga imię i nazwisko IOD, dedykowane adresy e-mail (np. iod@, rodo@, dpo@), numery telefonów, linki do dokumentów prywatności oraz dokładne cytaty kontekstowe ze strony.',
+    tip: 'Najlepsze wyniki daje przy włączonym przeszukiwaniu podstron (wtedy skaner dociera również do /polityka-prywatnosci i /rodo).',
+  },
+  githubIntel: {
+    title: 'Powiązane organizacje i repozytoria GitHub',
+    description:
+      'Pasywnie sprawdza bez klucza API, czy badana domena lub firma posiada publiczną organizację lub repozytoria Open-Source w serwisie GitHub.',
+    details:
+      'Weryfikuje linki github.com znalezione na stronie oraz dopasowuje profil organizacji po nazwie domeny (sprawdzając zgodność strony WWW lub adresu e-mail, aby uniknąć fałszywych trafień). Pokazuje najpopularniejsze publiczne repozytoria, używane języki programowania i statystyki.',
+    tip: 'Publiczne repozytoria często ujawniają stos technologiczny firmy, dokumentację techniczną oraz otwarte projekty zespołu.',
   },
   emailIntel: {
     title: 'Analiza e-maili, Gravatar, PGP i DKIM/MTA-STS',
@@ -173,6 +197,14 @@ export const RECON_MODULE_HELP: Record<keyof ReconConfig, OptionHelpEntry> = {
     details:
       'Korzysta z publicznych logów Certificate Transparency (CertSpotter oraz crt.sh) bez wysyłania żadnych zapytań bezpośrednio do subdomen. Pokazuje liczbę certyfikatów, daty pierwszego i najnowszego wpisu oraz filtrowaną listę unikalnych nazw hostów.',
     tip: 'Wykryte subdomeny mogą wskazywać na dodatkowe usługi firmy (sklep, poczta, portal klienta, środowiska testowe, API).',
+  },
+  activeSubdomains: {
+    title: 'Aktywne sprawdzenie subdomen (HTTP, IP, CNAME / Takeover)',
+    description:
+      'Weryfikuje najważniejsze subdomeny znalezione w crt.sh: sprawdza ich rekordy DNS (A/CNAME), kod odpowiedzi HTTP, tytuł strony oraz potencjalne ryzyko porzuconej subdomeny (subdomain takeover).',
+    details:
+      'Dla maksymalnie 25 priorytetowych subdomen wykonuje bezpieczne sprawdzenie DNS i szybkie zapytanie HTTP. Jeśli rekord CNAME wskazuje na zewnętrzną usługę chmurową (np. GitHub Pages, S3, Heroku, Azure, Netlify, Shopify), która zwraca komunikat nieprzypisanej domeny, aplikacja oznacza potencjalne ryzyko przejęcia subdomeny.',
+    tip: 'Wyłącz, jeśli zależy Ci wyłącznie na w 100% pasywnym rekonesansie bez łączenia się z subdomenami.',
   },
   wayback: {
     title: 'Historia witryny (Wayback Machine)',

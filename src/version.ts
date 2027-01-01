@@ -24,9 +24,21 @@ export const APP_GITHUB_URL = /^https:\/\/github\.com\/[a-zA-Z0-9._-]+\/[a-zA-Z0
   ? rawGithubEnv
   : 'https://github.com/kroolic/adresownik';
 
-export const APP_VERSION = '1.8.1';
+export const APP_VERSION = '1.9.0';
 
 export const APP_VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.9.0',
+    date: '2027-01-01',
+    title: 'Weryfikacja e-maili MX (bez wysyłki), eksport Excel (.xlsx), rozszerzony OSINT (HTTP/Takeover, IOD/RODO, GitHub), wspólny PDF i Graf OSINT',
+    notes: [
+      'Dodano bezwysyłkową weryfikację jakości znalezionych adresów e-mail w Skanerze (przycisk „Zweryfikuj e-maile (MX)”): sprawdza składnię, aktywne rekordy DNS MX (oraz Null MX / A/AAAA), tymczasowe domeny (disposable), darmową pocztę (webmail), adresy no-reply i skrzynki działowe, przyznając ocenę 0–100 z sortowalną kolumną „Jakość (MX)”.',
+      'Dodano eksport kontaktów do natywnego skoroszytu Microsoft Excel (.xlsx) z czterema gotowymi arkuszami („Wszystkie kontakty”, „Osoby”, „Działy i ogólne”, „Podsumowanie”), automatycznym dopasowaniem szerokości kolumn i ochroną przed CSV/Formula Injection.',
+      'Rozszerzono rekonesans OSINT do 19 modułów TAK/NIE: aktywne sprawdzenie subdomen z crt.sh (status HTTP/HTTPS, IP, CNAME, tytuł strony i wykrywanie ryzyka Subdomain Takeover dla 14 dostawców), automatyczne wykrywanie Inspektora Ochrony Danych (IOD/DPO) i polityki RODO oraz wyszukiwanie powiązanych organizacji i publicznych repozytoriów GitHub (bez klucza API).',
+      'Dodano wspólny raport PDF (OSINT + znalezione kontakty e-mail ze Skanera wraz z weryfikacją MX) z przełącznikiem „Dołącz e-maile ze Skanera” dostępnym przy wynikach rekonesansu tej samej domeny.',
+      'Dodano interaktywną wizualną mapę powiązań (Graf OSINT) w Rekonesansie domeny: prezentuje powiązania domeny głównej z subdomenami, infrastrukturą IP/ASN/MX/NS, narzędziami SaaS/Tracking, rejestrami/IOD/GitHub oraz kontaktami e-mail — z przybliżaniem, przesuwaniem, filtrowaniem kategorii, podglądem szczegółów węzła oraz eksportem do pliku SVG.',
+    ],
+  },
   {
     version: '1.8.1',
     date: '2027-01-01',

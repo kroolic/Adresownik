@@ -7,15 +7,18 @@ import {
   type CrawlDiagnostics,
   type CrawlerConfig,
   type DomainReconResult,
+  type ReconActiveSubdomainsInfo,
   type ReconBusinessInfo,
   type ReconConfig,
   type ReconCookieInfo,
   type ReconCtSubdomainsInfo,
   type ReconDnsInfo,
   type ReconDocumentMetaInfo,
+  type ReconDpoPrivacyInfo,
   type ReconEcosystemInfo,
   type ReconEmailIntelInfo,
   type ReconFeedLink,
+  type ReconGithubIntelInfo,
   type ReconHttpAndTech,
   type ReconNetworkInfo,
   type ReconProgress,
@@ -36,6 +39,14 @@ import {
 } from '../types.ts';
 import { SessionCookieJar } from './cookieJar.ts';
 import { MAX_ALLOWED_SUBPAGES, sanitizeCrawlerConfig } from './extractor.ts';
+import {
+  emptyActiveSubdomains,
+  emptyDpoPrivacy,
+  emptyGithubIntel,
+  inspectActiveSubdomains,
+  inspectDpoAndPrivacy,
+  inspectGithubIntelligence,
+} from './reconAdvancedOsint.ts';
 import {
   emptyDocumentMeta,
   emptyEmailIntel,
@@ -1966,6 +1977,8 @@ export function sanitizeReconConfig(raw?: Partial<ReconConfig> | null): ReconCon
     screenshot: pick('screenshot'),
     business: pick('business'),
     registries: pick('registries'),
+    dpoAndPrivacy: pick('dpoAndPrivacy'),
+    githubIntel: pick('githubIntel'),
     publicFiles: pick('publicFiles'),
     httpAndTech: pick('httpAndTech'),
     dns: pick('dns'),
@@ -1973,6 +1986,7 @@ export function sanitizeReconConfig(raw?: Partial<ReconConfig> | null): ReconCon
     rdapDomain: pick('rdapDomain'),
     network: pick('network'),
     ctSubdomains: pick('ctSubdomains'),
+    activeSubdomains: pick('activeSubdomains'),
     wayback: pick('wayback'),
     ecosystem: pick('ecosystem'),
     emailIntel: pick('emailIntel'),
@@ -2176,7 +2190,11 @@ export async function runDomainRecon(
   const canCrawlSubpages =
     crawlSubpages &&
     clampedSubpages > 0 &&
-    (config.business || config.registries || config.emailIntel || config.documentMeta);
+    (config.business ||
+      config.registries ||
+      config.dpoAndPrivacy ||
+      config.emailIntel ||
+      config.documentMeta);
 
   const cookieJar = crawlerConfig.cookieJarEnabled ? new SessionCookieJar() : undefined;
   const warnings: string[] = [];
@@ -2241,6 +2259,8 @@ export async function runDomainRecon(
     (config.httpAndTech ||
       config.business ||
       config.registries ||
+      config.dpoAndPrivacy ||
+      config.githubIntel ||
       config.ecosystem ||
       config.emailIntel ||
       config.saasAndTracking ||
@@ -2257,9 +2277,12 @@ export async function runDomainRecon(
     (config.rdapDomain ? 1 : 0) +
     (config.network ? 1 : 0) +
     (config.ctSubdomains ? 1 : 0) +
+    (config.activeSubdomains ? 1 : 0) +
     (config.wayback ? 1 : 0) +
     (config.ecosystem ? 1 : 0) +
     (config.registries ? 1 : 0) +
+    (config.dpoAndPrivacy ? 1 : 0) +
+    (config.githubIntel ? 1 : 0) +
     (config.emailIntel ? 1 : 0) +
     (config.saasAndTracking ? 1 : 0) +
     (config.documentMeta ? 1 : 0) +
@@ -2449,6 +2472,7 @@ export async function runDomainRecon(
   const discoveredEmailsMap = new Map<string, { email: string; sourceUrl: string }>();
   const collectedTrackingMap = new Map<string, ReconTrackingId>();
   const collectedPdfUrls = new Set<string>();
+  const collectedPagesForDpo: Array<{ url: string; html: string }> = [];
   const queueMap = new Map<string, { url: string; score: number }>();
   let robotsPolicy: ParsedRobotsPolicy | null = null;
   let stoppedEarly = false;
@@ -2456,7 +2480,17 @@ export async function runDomainRecon(
 
   const collectDeepSignalsFromPage = (html: string, pageUrl: string) => {
     if (!html) return;
-    if (config.emailIntel && discoveredEmailsMap.size < 80) {
+    if ((config.dpoAndPrivacy || config.githubIntel) && collectedPagesForDpo.length < 25) {
+      const isHighValue =
+        collectedPagesForDpo.length < 4 ||
+        /polityk|prywatn|privacy|rodo|gdpr|ochrona|klauzul|kontakt|contact|regulamin|iod|dpo/i.test(
+          pageUrl
+        );
+      if (isHighValue) {
+        collectedPagesForDpo.push({ url: pageUrl, html: html.slice(0, 260_000) });
+      }
+    }
+    if ((config.emailIntel || config.dpoAndPrivacy) && discoveredEmailsMap.size < 80) {
       for (const em of extractEmailsFromHtml(html)) {
         if (!discoveredEmailsMap.has(em) && discoveredEmailsMap.size < 80) {
           discoveredEmailsMap.set(em, { email: em, sourceUrl: pageUrl });
@@ -2516,6 +2550,9 @@ export async function runDomainRecon(
       saasAndTracking: emptySaasAndTracking(),
       documentMeta: emptyDocumentMeta(),
       reputation: emptyReputation(),
+      activeSubdomains: emptyActiveSubdomains(),
+      dpoAndPrivacy: emptyDpoPrivacy(),
+      githubIntel: emptyGithubIntel(),
       pagesScanned: [...pagesScanned],
       pendingUrls: getPendingUrlsSnapshot(queueMap),
       skippedAlreadyScanned,
@@ -2528,6 +2565,8 @@ export async function runDomainRecon(
   const needsPageAnalysisStage =
     config.business ||
     config.registries ||
+    config.dpoAndPrivacy ||
+    config.githubIntel ||
     config.emailIntel ||
     config.saasAndTracking ||
     config.documentMeta;
@@ -2908,20 +2947,26 @@ export async function runDomainRecon(
   };
 
   const hasDeepModules =
-    config.emailIntel || config.saasAndTracking || config.documentMeta || config.reputation;
+    config.emailIntel ||
+    config.saasAndTracking ||
+    config.documentMeta ||
+    config.reputation ||
+    config.activeSubdomains ||
+    config.dpoAndPrivacy ||
+    config.githubIntel;
 
   const registries: ReconPublicRegistriesInfo =
     config.registries && !signal?.aborted
       ? await trackStep(
           'Publiczne rejestry firmowe (Biała Lista VAT, KRS, VIES)',
           hasDeepModules
-            ? 'Uruchamianie głębokiej analizy e-mail, SaaS, PDF i reputacji...'
+            ? 'Uruchamianie głębokiej analizy e-mail, SaaS, IOD, GitHub i subdomen...'
             : 'Finalizowanie raportu rekonesansu...',
           () => inspectPublicRegistries(identifiersForRegistries, signal)
         )
       : emptyRegistries();
 
-  // Stage 4: Deep keyless OSINT modules in parallel (Email Intel, SaaS/Tracking/SSO/Favicon, PDF Metadata, DNSBL & GLEIF)
+  // Stage 4: Deep keyless OSINT modules in parallel
   const effectiveMailDomain = config.dns ? dnsInfo.mailDomain : apexDomain;
   const krsCandidatesForGleif = Array.from(
     new Set(
@@ -2992,7 +3037,7 @@ export async function runDomainRecon(
     config.reputation && !signal?.aborted
       ? trackStep(
           'Reputacja DNSBL (IP i domena) oraz rejestr GLEIF (LEI)',
-          'Finalizowanie raportu rekonesansu...',
+          'Sprawdzanie pozostałych źródeł OSINT...',
           () =>
             inspectReputationAndGleif({
               primaryIp,
@@ -3004,11 +3049,69 @@ export async function runDomainRecon(
         )
       : Promise.resolve(emptyReputation());
 
-  const [emailIntel, saasAndTracking, documentMeta, reputation] = await Promise.all([
+  const activeSubdomainsPromise: Promise<ReconActiveSubdomainsInfo> =
+    config.activeSubdomains && !signal?.aborted
+      ? trackStep(
+          'Aktywne sprawdzenie subdomen z crt.sh (HTTP, IP, CNAME / Takeover)',
+          'Sprawdzanie pozostałych źródeł OSINT...',
+          async () => {
+            let sourceSubs = ctSubdomains.subdomains;
+            if (sourceSubs.length === 0 && !config.ctSubdomains) {
+              const fallbackCt = await inspectCtSubdomains(apexDomain, signal);
+              sourceSubs = fallbackCt.subdomains;
+            }
+            return inspectActiveSubdomains(sourceSubs, apexDomain, hostname, {
+              userAgent,
+              signal,
+            });
+          }
+        )
+      : Promise.resolve(emptyActiveSubdomains());
+
+  const dpoAndPrivacyPromise: Promise<ReconDpoPrivacyInfo> =
+    config.dpoAndPrivacy && !signal?.aborted
+      ? trackStep(
+          'Inspektor Ochrony Danych (IOD / DPO) i polityka RODO',
+          'Sprawdzanie pozostałych źródeł OSINT...',
+          async () =>
+            inspectDpoAndPrivacy(
+              collectedPagesForDpo,
+              Array.from(discoveredEmailsMap.keys())
+            )
+        )
+      : Promise.resolve(emptyDpoPrivacy());
+
+  const githubIntelPromise: Promise<ReconGithubIntelInfo> =
+    config.githubIntel && !signal?.aborted
+      ? trackStep(
+          'Powiązane organizacje i publiczne repozytoria GitHub',
+          'Finalizowanie raportu rekonesansu...',
+          () =>
+            inspectGithubIntelligence(
+              apexDomain,
+              finalBusiness.socialLinks,
+              collectedPagesForDpo.map((p) => p.html),
+              { signal }
+            )
+        )
+      : Promise.resolve(emptyGithubIntel());
+
+  const [
+    emailIntel,
+    saasAndTracking,
+    documentMeta,
+    reputation,
+    activeSubdomains,
+    dpoAndPrivacy,
+    githubIntel,
+  ] = await Promise.all([
     emailIntelPromise,
     saasAndTrackingPromise,
     documentMetaPromise,
     reputationPromise,
+    activeSubdomainsPromise,
+    dpoAndPrivacyPromise,
+    githubIntelPromise,
   ]);
 
   diagnostics.cookiesStored = cookieJar?.size ?? 0;
@@ -3052,6 +3155,9 @@ export async function runDomainRecon(
     saasAndTracking,
     documentMeta,
     reputation,
+    activeSubdomains,
+    dpoAndPrivacy,
+    githubIntel,
     pagesScanned,
     pendingUrls: getPendingUrlsSnapshot(queueMap),
     skippedAlreadyScanned,
@@ -3107,10 +3213,15 @@ export async function runManualRecon(
       ? await inspectPublicRegistries(business.identifiers, options?.signal)
       : emptyRegistries();
 
+  const manualEmails = extractEmailsFromHtml(html);
+  const dpoAndPrivacy = inspectDpoAndPrivacy([{ url: baseUrl, html }], manualEmails);
+
   const enabledModules: ReconConfig = {
     screenshot: false,
     business: true,
     registries: checkRegistries,
+    dpoAndPrivacy: dpoAndPrivacy.found,
+    githubIntel: false,
     publicFiles: false,
     httpAndTech: false,
     dns: false,
@@ -3118,6 +3229,7 @@ export async function runManualRecon(
     rdapDomain: false,
     network: false,
     ctSubdomains: false,
+    activeSubdomains: false,
     wayback: false,
     ecosystem: false,
     emailIntel: false,
@@ -3150,6 +3262,9 @@ export async function runManualRecon(
     saasAndTracking: emptySaasAndTracking(),
     documentMeta: emptyDocumentMeta(),
     reputation: emptyReputation(),
+    activeSubdomains: emptyActiveSubdomains(),
+    dpoAndPrivacy,
+    githubIntel: emptyGithubIntel(),
     pagesScanned: [
       {
         url: baseUrl,

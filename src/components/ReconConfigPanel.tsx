@@ -25,6 +25,16 @@ export const RECON_OPTION_SPECS: ReconOptionSpec[] = [
     description: 'Biała Lista VAT (NIP/REGON), KRS Open API, automatyczny EU VIES (PL+NIP) oraz linki CEIDG/REGON',
   },
   {
+    key: 'dpoAndPrivacy',
+    label: 'Inspektor Ochrony Danych (IOD / DPO) i RODO',
+    description: 'Wykrywanie IOD, adresów iod@/rodo@, telefonów i administratora danych z polityk prywatności',
+  },
+  {
+    key: 'githubIntel',
+    label: 'Organizacje i repozytoria GitHub',
+    description: 'Pasywne wyszukiwanie powiązanej organizacji GitHub, publicznych repozytoriów i języków kodu',
+  },
+  {
     key: 'emailIntel',
     label: 'Analiza e-maili, Gravatar, PGP i DKIM/MTA-STS',
     description: 'Wzorzec adresacji firmy, obce domeny e-mail, profile Gravatar, klucze OpenPGP, selektory DKIM, MTA-STS i TLS-RPT',
@@ -78,6 +88,11 @@ export const RECON_OPTION_SPECS: ReconOptionSpec[] = [
     key: 'ctSubdomains',
     label: 'Subdomeny (Certificate Transparency)',
     description: 'Pasywne odkrywanie subdomen z logów certyfikatów i pasywnego DNS',
+  },
+  {
+    key: 'activeSubdomains',
+    label: 'Aktywne sprawdzenie subdomen (HTTP / Takeover)',
+    description: 'Kod HTTP, tytuł, adres IP, CNAME oraz wykrywanie porzuconych subdomen (subdomain takeover)',
   },
   {
     key: 'wayback',

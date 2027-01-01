@@ -36,6 +36,8 @@ import {
   DEFAULT_CRAWLER_CONFIG,
   type CrawlerConfig,
   type DomainReconResult,
+  type EmailVerificationInfo,
+  type ExtractedContact,
   type ExtractionProgress,
   type ExtractionResult,
   type ExtractionStreamEvent,
@@ -158,6 +160,7 @@ export default function App() {
   const [history, setHistory] = useState<SavedScanRecord[]>(() => loadScanHistory());
   const [activeRecordId, setActiveRecordId] = useState<string | null>(null);
   const [currentResult, setCurrentResult] = useState<ExtractionResult | null>(null);
+  const [verifyingEmails, setVerifyingEmails] = useState(false);
 
   const [siteFileModalOpen, setSiteFileModalOpen] = useState(false);
   const [siteFileKind, setSiteFileKind] = useState<SiteFileKind>('robots');
@@ -175,6 +178,7 @@ export default function App() {
   const [reconResult, setReconResult] = useState<DomainReconResult | null>(null);
   const [reconLoading, setReconLoading] = useState(false);
   const [reconPdfLoading, setReconPdfLoading] = useState(false);
+  const [includeScannerContactsInPdf, setIncludeScannerContactsInPdf] = useState(true);
   const [reconProgress, setReconProgress] = useState<ReconProgress | null>(null);
   const [reconError, setReconError] = useState<string | null>(null);
 
@@ -234,6 +238,44 @@ export default function App() {
     const pendingCount = currentResult.pendingUrls?.length ?? 0;
     return { total, withName, people, departments, pendingCount };
   }, [currentResult]);
+
+  // Match scanner e-mail contacts belonging to the same domain as the current Recon report
+  const matchedScannerContactsForRecon = useMemo<ExtractedContact[]>(() => {
+    if (!reconResult) return [];
+    const targetKey = normalizeDomainKey(
+      reconResult.finalUrl || reconResult.targetUrl || reconResult.hostname
+    );
+    if (!targetKey || targetKey === 'wklejona-tresc.local') return [];
+
+    const byEmail = new Map<string, ExtractedContact>();
+    const collectFrom = (res: ExtractionResult | null | undefined) => {
+      if (!res || !Array.isArray(res.contacts)) return;
+      const key = normalizeDomainKey(res.finalUrl || res.targetUrl);
+      if (!key || key !== targetKey) return;
+      for (const contact of res.contacts) {
+        const emailKey = contact.email.trim().toLowerCase();
+        if (!emailKey) continue;
+        const existing = byEmail.get(emailKey);
+        if (!existing) {
+          byEmail.set(emailKey, contact);
+        } else {
+          byEmail.set(emailKey, {
+            ...existing,
+            recipientName: existing.recipientName || contact.recipientName,
+            role: existing.role || contact.role,
+            verification: existing.verification || contact.verification,
+          });
+        }
+      }
+    };
+
+    collectFrom(currentResult);
+    for (const rec of history) {
+      collectFrom(rec.result);
+    }
+
+    return Array.from(byEmail.values());
+  }, [reconResult, currentResult, history]);
 
   const commitFinalResult = (result: ExtractionResult, replaceRecordId?: string | null) => {
     setHistory((prev) => {
@@ -555,15 +597,68 @@ export default function App() {
     }
   };
 
+  const handleVerifyEmails = async () => {
+    if (!currentResult || currentResult.contacts.length === 0 || verifyingEmails) return;
+    setVerifyingEmails(true);
+    setErrorMessage(null);
+    try {
+      const emails = currentResult.contacts.map((c) => c.email);
+      const response = await fetch(apiUrl('verify-emails'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ emails }),
+      });
+
+      const payload = (await response.json().catch(() => ({}))) as {
+        results?: Record<string, EmailVerificationInfo>;
+        error?: string;
+      };
+
+      if (!response.ok || !payload.results) {
+        setErrorMessage(
+          payload.error || 'Nie udało się zweryfikować jakości adresów e-mail (błąd DNS).'
+        );
+        return;
+      }
+
+      const verifiedMap = payload.results;
+      const updatedContacts = currentResult.contacts.map((c) => {
+        const info = verifiedMap[c.email.trim().toLowerCase()];
+        return info ? { ...c, verification: info } : c;
+      });
+
+      const updatedResult: ExtractionResult = {
+        ...currentResult,
+        contacts: updatedContacts,
+      };
+      setCurrentResult(updatedResult);
+      if (activeRecordId) {
+        setHistory((prev) => updateRecordContacts(prev, activeRecordId, updatedContacts));
+      }
+    } catch {
+      setErrorMessage('Brak połączenia z serwerem podczas weryfikacji MX adresów e-mail.');
+    } finally {
+      setVerifyingEmails(false);
+    }
+  };
+
   const handleDownloadReconPdf = async (report: DomainReconResult | null) => {
     if (!report || reconPdfLoading) return;
     setReconPdfLoading(true);
     setReconError(null);
     try {
+      const contactsToInclude =
+        includeScannerContactsInPdf && matchedScannerContactsForRecon.length > 0
+          ? matchedScannerContactsForRecon
+          : [];
+
       const response = await fetch(apiUrl('recon-pdf'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ result: report }),
+        body: JSON.stringify({
+          result: report,
+          contacts: contactsToInclude,
+        }),
       });
 
       if (!response.ok) {
@@ -576,7 +671,11 @@ export default function App() {
       const downloadUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = downloadUrl;
-      link.download = buildExportFilename(`rekonesans-${report.hostname}`, 'pdf');
+      const prefix =
+        contactsToInclude.length > 0
+          ? `raport-osint-kontakty-${report.hostname}`
+          : `rekonesans-${report.hostname}`;
+      link.download = buildExportFilename(prefix, 'pdf');
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -731,6 +830,9 @@ export default function App() {
         saasAndTracking: reconConfig.saasAndTracking && !prevMods.saasAndTracking,
         documentMeta: reconConfig.documentMeta && !prevMods.documentMeta,
         reputation: reconConfig.reputation && !prevMods.reputation,
+        activeSubdomains: reconConfig.activeSubdomains && !prevMods.activeSubdomains,
+        dpoAndPrivacy: reconConfig.dpoAndPrivacy && !prevMods.dpoAndPrivacy,
+        githubIntel: reconConfig.githubIntel && !prevMods.githubIntel,
       };
       if (countEnabledReconModules(continuationConfig) > 0) {
         effectiveReconConfig = continuationConfig;
@@ -1286,6 +1388,9 @@ export default function App() {
                 void handleRunManualRecon(content, label, checkRegistries)
               }
               onDownloadPdf={() => void handleDownloadReconPdf(reconResult)}
+              matchedScannerContacts={matchedScannerContactsForRecon}
+              includeScannerContactsInPdf={includeScannerContactsInPdf}
+              onIncludeScannerContactsInPdfChange={setIncludeScannerContactsInPdf}
               onContinueNextBatch={handleContinueReconNextBatch}
               onFreshRescan={handleFreshReconRescan}
               onStopRecon={handleStopRecon}
@@ -2110,6 +2215,9 @@ export default function App() {
                       contacts={currentResult.contacts}
                       siteName={currentResult.siteName}
                       primaryHost={formatHost(currentResult.finalUrl || currentResult.targetUrl)}
+                      scanResult={currentResult}
+                      verifyingEmails={verifyingEmails}
+                      onVerifyEmails={() => void handleVerifyEmails()}
                       onUpdateContact={handleUpdateContact}
                     />
                   )}

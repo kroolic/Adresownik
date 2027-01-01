@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import PDFDocument from 'pdfkit';
-import type { DomainReconResult } from '../types.ts';
+import type { DomainReconResult, ExtractedContact } from '../types.ts';
+import { labelCategory, labelVerificationStatus } from '../utils/export.ts';
 import { RECON_DESCRIPTIONS } from '../utils/reconDescriptions.ts';
 import { APP_GITHUB_URL, APP_VERSION } from '../version.ts';
 import { drawAdresownikLogo } from './manualPdf.ts';
@@ -110,7 +111,14 @@ export function sanitizePdfFilenameHost(hostname?: string): string {
   return cleaned || 'raport';
 }
 
-export async function generateReconPdfBuffer(result: DomainReconResult): Promise<Buffer> {
+export async function generateReconPdfBuffer(
+  result: DomainReconResult,
+  options?: { contacts?: ExtractedContact[] }
+): Promise<Buffer> {
+  const attachedContacts = safeArr(options?.contacts, 500).filter(
+    (c): c is ExtractedContact =>
+      Boolean(c && typeof c === 'object' && typeof c.email === 'string' && c.email.trim().length > 0)
+  );
   return new Promise((resolve, reject) => {
     const MARGIN_TOP = 42;
     const MARGIN_BOTTOM = 48;
@@ -122,9 +130,15 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
       bufferPages: true,
       autoFirstPage: true,
       info: {
-        Title: `Raport rekonesansu domeny — ${safeStr(result.hostname, 100) || 'Domena'}`,
+        Title:
+          attachedContacts.length > 0
+            ? `Wspólny raport OSINT + kontakty e-mail — ${safeStr(result.hostname, 100) || 'Domena'}`
+            : `Raport rekonesansu domeny — ${safeStr(result.hostname, 100) || 'Domena'}`,
         Author: 'Adresownik',
-        Subject: 'Pasywny rekonesans domeny (OSINT)',
+        Subject:
+          attachedContacts.length > 0
+            ? 'Pasywny rekonesans domeny (OSINT) i wykaz kontaktów e-mail'
+            : 'Pasywny rekonesans domeny (OSINT)',
         CreationDate: new Date(),
       },
     });
@@ -1570,12 +1584,414 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
     }
 
     // =========================================================================
-    // SECTION 11: SCANNED SUBPAGES — CLEAN COMPACT TABLE
+    // SECTION 11: ACTIVE SUBDOMAINS (HTTP / IP / CNAME / TAKEOVER)
+    // =========================================================================
+    if (!mods || mods.activeSubdomains) {
+      const asub = result.activeSubdomains;
+      const entries = safeArr(asub?.entries, 40);
+      drawSectionHeader(
+        '11',
+        `Aktywne sprawdzenie subdomen z crt.sh (${asub?.aliveCount ?? 0} / ${asub?.checkedCount ?? entries.length})`,
+        RECON_DESCRIPTIONS.activeSubdomainsSection
+      );
+      if (asub && entries.length > 0) {
+        drawKeyValue(
+          'Podsumowanie sondowania',
+          `Sprawdzono: ${asub.checkedCount}  |  Aktywne HTTP/HTTPS: ${asub.aliveCount}  |  Ostrzeżenia Takeover: ${asub.takeoverRiskCount}`,
+          {
+            badge:
+              asub.takeoverRiskCount > 0
+                ? { text: `TAKEOVER (${asub.takeoverRiskCount})`, tone: 'red' }
+                : { text: `${asub.aliveCount} AKTYWNYCH`, tone: 'emerald' },
+          }
+        );
+
+        const takeoverEntries = entries.filter((e) => e.potentialTakeover);
+        if (takeoverEntries.length > 0) {
+          drawSubHeading('Wykryte ryzyka przejęcia subdomeny (Subdomain Takeover)');
+          for (const tk of takeoverEntries) {
+            drawKeyValue(
+              safeStr(tk.hostname, 55),
+              `${safeStr(tk.takeoverHint || 'Dangling CNAME', 110)} — CNAME: ${safeStr(tk.cnameTarget || '—', 80)}`,
+              {
+                mono: true,
+                badge: { text: 'RYZYKO', tone: 'red' },
+              }
+            );
+          }
+        }
+
+        cursorY += 4;
+        ensureSpace(34);
+        const thH = 18;
+        doc.rect(leftX, cursorY, pageWidth, thH).fill(C.slate100);
+        drawTextAt('SUBDOMENA', leftX + 6, cursorY + 5, {
+          font: FONT_SANS_BOLD,
+          size: 7.1,
+          color: C.slate500,
+          width: 145,
+        });
+        drawTextAt('STATUS', leftX + 154, cursorY + 5, {
+          font: FONT_SANS_BOLD,
+          size: 7.1,
+          color: C.slate500,
+          width: 52,
+        });
+        drawTextAt('IP / CNAME', leftX + 208, cursorY + 5, {
+          font: FONT_SANS_BOLD,
+          size: 7.1,
+          color: C.slate500,
+          width: 138,
+        });
+        drawTextAt('TYTUŁ STRONY / ADRES', leftX + 350, cursorY + 5, {
+          font: FONT_SANS_BOLD,
+          size: 7.1,
+          color: C.slate500,
+          width: pageWidth - 354,
+        });
+        cursorY += thH;
+
+        entries.slice(0, 30).forEach((entry, idx) => {
+          const rowH = 17;
+          ensureSpace(rowH);
+          if (idx % 2 === 1) {
+            doc.rect(leftX, cursorY, pageWidth, rowH).fill(C.slate50);
+          }
+          const statusLabel = entry.potentialTakeover
+            ? 'TAKEOVER'
+            : entry.alive && entry.httpStatus
+              ? `HTTP ${entry.httpStatus}`
+              : entry.ipAddresses.length > 0
+                ? 'DNS OK'
+                : 'BRAK';
+          const statusColor = entry.potentialTakeover
+            ? C.red
+            : entry.alive
+              ? C.emerald
+              : C.slate500;
+          const ipOrCname =
+            entry.cnameTarget || entry.ipAddresses.slice(0, 2).join(', ') || '—';
+          const titleOrServer =
+            safeStr(entry.pageTitle, 64) || safeStr(entry.finalUrl, 52) || '—';
+
+          drawTextAt(safeStr(entry.hostname, 34), leftX + 6, cursorY + 4, {
+            font: FONT_MONO,
+            size: 7.1,
+            color: C.ink,
+            width: 145,
+            ellipsis: true,
+            height: 11,
+          });
+          drawTextAt(statusLabel, leftX + 154, cursorY + 4, {
+            font: FONT_SANS_BOLD,
+            size: 7.0,
+            color: statusColor,
+            width: 52,
+          });
+          drawTextAt(safeStr(ipOrCname, 34), leftX + 208, cursorY + 4, {
+            font: FONT_MONO,
+            size: 7.0,
+            color: C.slate700,
+            width: 138,
+            ellipsis: true,
+            height: 11,
+          });
+          drawTextAt(titleOrServer, leftX + 350, cursorY + 4, {
+            font: FONT_SANS,
+            size: 7.2,
+            color: C.slate700,
+            width: pageWidth - 354,
+            ellipsis: true,
+            height: 11,
+          });
+          cursorY += rowH;
+          doc
+            .moveTo(leftX, cursorY)
+            .lineTo(leftX + pageWidth, cursorY)
+            .strokeColor('#eef2f6')
+            .lineWidth(0.5)
+            .stroke();
+        });
+      } else {
+        drawMutedNote(
+          asub?.note || 'Brak aktywnie sprawdzonych subdomen (upewnij się, że włączono crt.sh).'
+        );
+      }
+    }
+
+    // =========================================================================
+    // SECTION 12: DPO / IOD & GDPR PRIVACY
+    // =========================================================================
+    if (!mods || mods.dpoAndPrivacy) {
+      const dpo = result.dpoAndPrivacy;
+      drawSectionHeader(
+        '12',
+        'Inspektor Ochrony Danych (IOD / DPO) i polityka RODO',
+        RECON_DESCRIPTIONS.dpoPrivacySection
+      );
+      if (dpo && dpo.found) {
+        if (safeArr<string>(dpo.dpoNames).length > 0) {
+          drawKeyValue('Inspektor Ochrony Danych (IOD)', dpo.dpoNames.join('; '));
+        }
+        if (safeArr<string>(dpo.dpoEmails).length > 0) {
+          drawKeyValue('E-maile IOD / RODO', dpo.dpoEmails.join(', '), {
+            mono: true,
+            badge: { text: 'IOD / RODO', tone: 'emerald' },
+          });
+        }
+        if (safeArr<string>(dpo.dpoPhones).length > 0) {
+          drawKeyValue('Telefony IOD', dpo.dpoPhones.join(', '), { mono: true });
+        }
+        if (safeArr<string>(dpo.controllerMentions).length > 0) {
+          drawKeyValue(
+            'Administrator Danych (ADO)',
+            dpo.controllerMentions.slice(0, 3).join('  |  ')
+          );
+        }
+        if (safeArr<string>(dpo.privacyUrls).length > 0) {
+          drawKeyValue(
+            'Strony polityki prywatności / RODO',
+            dpo.privacyUrls.slice(0, 6).join(', '),
+            { mono: true }
+          );
+        }
+        const excerpts = safeArr<string>(dpo.excerpts, 4);
+        if (excerpts.length > 0) {
+          drawSubHeading('Wykryte fragmenty klauzul RODO / IOD');
+          drawBulletList(excerpts);
+        }
+      } else {
+        drawMutedNote(
+          dpo?.note ||
+            'Na sprawdzonych podstronach nie wykryto jawnych danych Inspektora Ochrony Danych (IOD).'
+        );
+      }
+    }
+
+    // =========================================================================
+    // SECTION 13: GITHUB ORGANIZATIONS & PUBLIC REPOSITORIES
+    // =========================================================================
+    if (!mods || mods.githubIntel) {
+      const gh = result.githubIntel;
+      const profiles = safeArr(gh?.profiles, 6);
+      drawSectionHeader(
+        '13',
+        `Powiązane organizacje i publiczne repozytoria GitHub (${profiles.length})`,
+        RECON_DESCRIPTIONS.githubIntelSection
+      );
+      if (gh && profiles.length > 0) {
+        for (const prof of profiles) {
+          drawSubHeading(
+            `${safeStr(prof.name || prof.login, 60)} (@${safeStr(prof.login, 40)} · ${safeStr(prof.type, 16)})`
+          );
+          drawKeyValue('Profil GitHub', prof.profileUrl, {
+            mono: true,
+            badge: { text: `${prof.publicRepos} REPO`, tone: 'emerald' },
+          });
+          if (prof.matchReason) {
+            drawKeyValue('Sposób powiązania', prof.matchReason);
+          }
+          if (prof.bio) {
+            drawKeyValue('Opis', prof.bio);
+          }
+          const statsLine = [
+            `Repozytoria: ${prof.publicRepos}`,
+            `Obserwujący: ${prof.followers}`,
+            prof.location && `Lokalizacja: ${safeStr(prof.location, 50)}`,
+            prof.website && `WWW: ${safeStr(prof.website, 90)}`,
+            prof.email && `E-mail: ${safeStr(prof.email, 60)}`,
+          ]
+            .filter(Boolean)
+            .join('  |  ');
+          drawKeyValue('Szczegóły konta', statsLine);
+          const langs = safeArr<string>(prof.languages, 10);
+          if (langs.length > 0) {
+            drawKeyValue('Główne języki kodu', langs.join(', '), { mono: true });
+          }
+          const repos = safeArr(prof.repos, 8);
+          if (repos.length > 0) {
+            drawBulletList(
+              repos.map(
+                (r) =>
+                  `${safeStr(r.name, 45)} (${safeStr(r.language || '—', 20)}, ★ ${r.stars}, forki: ${r.forks})${
+                    r.description ? ` — ${safeStr(r.description, 110)}` : ''
+                  }`
+              )
+            );
+          }
+        }
+      } else {
+        drawMutedNote(
+          gh?.note || 'Nie znaleziono publicznych profili ani repozytoriów GitHub powiązanych z domeną.'
+        );
+      }
+    }
+
+    // =========================================================================
+    // SECTION 14: COMBINED SCANNER E-MAIL CONTACTS (OPTIONAL)
+    // =========================================================================
+    if (attachedContacts.length > 0) {
+      drawSectionHeader(
+        '14',
+        `Połączony wykaz kontaktów e-mail ze Skanera (${attachedContacts.length})`,
+        RECON_DESCRIPTIONS.combinedContactsSection
+      );
+
+      const peopleCount = attachedContacts.filter((c) => c.category === 'person').length;
+      const deptCount = attachedContacts.filter((c) => c.category === 'department').length;
+      const verifiedValid = attachedContacts.filter(
+        (c) => c.verification?.status === 'valid'
+      ).length;
+      const verifiedRisky = attachedContacts.filter(
+        (c) => c.verification?.status === 'risky'
+      ).length;
+      const verifiedInvalid = attachedContacts.filter(
+        (c) => c.verification?.status === 'invalid'
+      ).length;
+      const hasAnyVerification = verifiedValid + verifiedRisky + verifiedInvalid > 0;
+
+      drawKeyValue(
+        'Struktura wykazu kontaktów',
+        `Łącznie: ${attachedContacts.length}  |  Osoby: ${peopleCount}  |  Działy: ${deptCount}  |  Ogólne: ${
+          attachedContacts.length - peopleCount - deptCount
+        }`
+      );
+      if (hasAnyVerification) {
+        drawKeyValue(
+          'Weryfikacja jakości MX (bez wysyłki)',
+          `Poprawne (MX OK): ${verifiedValid}  |  Ostrzeżenia: ${verifiedRisky}  |  Błędne / brak MX: ${verifiedInvalid}`,
+          {
+            badge: {
+              text: `${verifiedValid}/${attachedContacts.length} MX OK`,
+              tone: verifiedInvalid > 0 ? 'amber' : 'emerald',
+            },
+          }
+        );
+      }
+
+      cursorY += 4;
+      ensureSpace(34);
+      const thH = 18;
+      doc.rect(leftX, cursorY, pageWidth, thH).fill(C.slate100);
+      drawTextAt('ADRES E-MAIL', leftX + 6, cursorY + 5, {
+        font: FONT_SANS_BOLD,
+        size: 7.0,
+        color: C.slate500,
+        width: 150,
+      });
+      drawTextAt('ADRESAT / STANOWISKO', leftX + 160, cursorY + 5, {
+        font: FONT_SANS_BOLD,
+        size: 7.0,
+        color: C.slate500,
+        width: 132,
+      });
+      drawTextAt('TYP', leftX + 296, cursorY + 5, {
+        font: FONT_SANS_BOLD,
+        size: 7.0,
+        color: C.slate500,
+        width: 52,
+      });
+      drawTextAt('JAKOŚĆ MX', leftX + 350, cursorY + 5, {
+        font: FONT_SANS_BOLD,
+        size: 7.0,
+        color: C.slate500,
+        width: 72,
+      });
+      drawTextAt('ŹRÓDŁO', leftX + 426, cursorY + 5, {
+        font: FONT_SANS_BOLD,
+        size: 7.0,
+        color: C.slate500,
+        width: pageWidth - 430,
+      });
+      cursorY += thH;
+
+      const shownContacts = attachedContacts.slice(0, 150);
+      shownContacts.forEach((contact, idx) => {
+        const rowH = 17;
+        ensureSpace(rowH);
+        if (idx % 2 === 1) {
+          doc.rect(leftX, cursorY, pageWidth, rowH).fill(C.slate50);
+        }
+
+        const recipientText = [safeStr(contact.recipientName, 40), safeStr(contact.role, 35)]
+          .filter(Boolean)
+          .join(' · ');
+        const mxLabel = contact.verification
+          ? `${labelVerificationStatus(contact.verification.status)} (${contact.verification.score})`
+          : '—';
+        const mxColor =
+          contact.verification?.status === 'valid'
+            ? C.emerald
+            : contact.verification?.status === 'invalid'
+              ? C.red
+              : contact.verification?.status === 'risky'
+                ? C.amberText
+                : C.slate500;
+        const srcText = safeStr(contact.sourcePageTitle || contact.sourceUrl, 40) || '—';
+
+        drawTextAt(safeStr(contact.email, 40), leftX + 6, cursorY + 4, {
+          font: FONT_MONO,
+          size: 7.1,
+          color: C.ink,
+          width: 150,
+          ellipsis: true,
+          height: 11,
+        });
+        drawTextAt(recipientText || '—', leftX + 160, cursorY + 4, {
+          font: FONT_SANS,
+          size: 7.2,
+          color: C.slate800,
+          width: 132,
+          ellipsis: true,
+          height: 11,
+        });
+        drawTextAt(labelCategory(contact.category), leftX + 296, cursorY + 4, {
+          font: FONT_SANS,
+          size: 7.0,
+          color: C.slate700,
+          width: 52,
+          ellipsis: true,
+          height: 11,
+        });
+        drawTextAt(mxLabel, leftX + 350, cursorY + 4, {
+          font: FONT_SANS_BOLD,
+          size: 6.8,
+          color: mxColor,
+          width: 72,
+          ellipsis: true,
+          height: 11,
+        });
+        drawTextAt(srcText, leftX + 426, cursorY + 4, {
+          font: FONT_SANS,
+          size: 7.0,
+          color: C.slate500,
+          width: pageWidth - 430,
+          ellipsis: true,
+          height: 11,
+        });
+        cursorY += rowH;
+        doc
+          .moveTo(leftX, cursorY)
+          .lineTo(leftX + pageWidth, cursorY)
+          .strokeColor('#eef2f6')
+          .lineWidth(0.5)
+          .stroke();
+      });
+
+      if (attachedContacts.length > shownContacts.length) {
+        drawMutedNote(
+          `Wyświetlono ${shownContacts.length} z ${attachedContacts.length} znalezionych adresów e-mail (pełna lista dostępna w eksporcie Excel .xlsx / CSV / JSON).`
+        );
+      }
+    }
+
+    // =========================================================================
+    // SECTION 15: SCANNED SUBPAGES — CLEAN COMPACT TABLE
     // =========================================================================
     const scannedPages = safeArr(result.pagesScanned, 120);
     if (scannedPages.length > 0) {
       drawSectionHeader(
-        '11',
+        attachedContacts.length > 0 ? '15' : '14',
         `Przeskanowane strony (${scannedPages.length})`,
         RECON_DESCRIPTIONS.scannedPagesSection
       );

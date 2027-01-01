@@ -1,44 +1,66 @@
+import { useId } from 'react';
+
 interface AppLogoProps {
   size?: number;
   className?: string;
 }
 
 export function AppLogo({ size = 30, className = '' }: AppLogoProps) {
+  const clipId = useId();
+
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 36 36"
+      viewBox="0 0 40 40"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
       className={`shrink-0 ${className}`}
     >
       <defs>
-        <linearGradient id="adresownik-logo-grad" x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#1d4ed8" />
-          <stop offset="100%" stopColor="#0ea5e9" />
-        </linearGradient>
+        <clipPath id={clipId}>
+          <rect width="40" height="40" rx="9" />
+        </clipPath>
       </defs>
-      <rect width="36" height="36" rx="9" fill="url(#adresownik-logo-grad)" />
-      <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="8.25" stroke="white" strokeOpacity="0.18" strokeWidth="1.5" />
-      {/* Outer OSINT radar arc */}
-      <path
-        d="M27.8 18A9.8 9.8 0 1 1 24.4 10.55"
-        stroke="white"
-        strokeWidth="2.1"
+
+      {/* Blue rounded square background */}
+      <rect width="40" height="40" rx="9" fill="#1d4ed8" />
+
+      {/* Subtle accent highlight arc in upper-right corner */}
+      <g clipPath={`url(#${clipId})`}>
+        <circle cx="36.8" cy="4.8" r="20.8" fill="#38bdf8" fillOpacity="0.28" />
+      </g>
+
+      {/* Outer soft radar ring */}
+      <circle
+        cx="20"
+        cy="20"
+        r="12.2"
+        stroke="#ffffff"
+        strokeOpacity="0.32"
+        strokeWidth="1.5"
+      />
+
+      {/* Inner radar ring / address node */}
+      <circle cx="19.2" cy="20.4" r="6.2" stroke="#ffffff" strokeWidth="2.3" />
+
+      {/* Center pulse dot */}
+      <circle cx="19.2" cy="20.4" r="2.5" fill="#ffffff" />
+
+      {/* Radar diagonal sweep line */}
+      <line
+        x1="23.6"
+        y1="16"
+        x2="28.5"
+        y2="11.2"
+        stroke="#bae6fd"
+        strokeWidth="2"
         strokeLinecap="round"
       />
-      {/* Radar pulse dot */}
-      <circle cx="27.2" cy="11.2" r="2.2" fill="#bae6fd" />
-      {/* Inner @ / contact node */}
-      <circle cx="17.8" cy="18" r="4.1" stroke="white" strokeWidth="2.1" />
-      <path
-        d="M21.9 15.6V19.6C21.9 21.1 23 22 24.4 22C26.2 22 27.6 20.4 27.8 18"
-        stroke="white"
-        strokeWidth="2.1"
-        strokeLinecap="round"
-      />
+
+      {/* Upper-right radar node */}
+      <circle cx="29.5" cy="10.5" r="2.3" fill="#7dd3fc" />
     </svg>
   );
 }

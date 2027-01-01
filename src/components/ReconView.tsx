@@ -30,6 +30,7 @@ import {
   DEFAULT_RECON_CONFIG,
   type CrawlerConfig,
   type DomainReconResult,
+  type ExtractedContact,
   type ReconConfig,
   type ReconProgress,
   type ReconPublicFile,
@@ -49,6 +50,8 @@ import {
   CrawlerSettingsPanel,
 } from './CrawlerSettingsPanel.tsx';
 import { InfoPopover } from './InfoPopover.tsx';
+import { OsintGraph } from './OsintGraph.tsx';
+import { ReconAdvancedSections } from './ReconAdvancedSections.tsx';
 import {
   countEnabledReconModules,
   RECON_OPTION_SPECS,
@@ -57,7 +60,15 @@ import {
 import { ReconDeepOsintSections } from './ReconDeepOsintSections.tsx';
 import { ReconExtendedSections } from './ReconExtendedSections.tsx';
 
-type ReconSectionTab = 'all' | 'business' | 'files' | 'http' | 'dns_tls' | 'subdomains' | 'deep';
+type ReconSectionTab =
+  | 'all'
+  | 'graph'
+  | 'business'
+  | 'files'
+  | 'http'
+  | 'dns_tls'
+  | 'subdomains'
+  | 'deep';
 
 const RECON_SUBPAGE_PRESETS = [30, 50, 100, 200, 500, 1000] as const;
 const RECON_MAX_SUBPAGES_LIMIT = 1000;
@@ -89,6 +100,9 @@ interface ReconViewProps {
   onRunRecon: (url: string) => void;
   onRunManualRecon: (content: string, label: string, checkRegistries: boolean) => void;
   onDownloadPdf: () => void;
+  matchedScannerContacts?: ExtractedContact[];
+  includeScannerContactsInPdf?: boolean;
+  onIncludeScannerContactsInPdfChange?: (next: boolean) => void;
   onContinueNextBatch: () => void;
   onFreshRescan: () => void;
   onStopRecon: () => void;
@@ -148,6 +162,9 @@ export function ReconView({
   onRunRecon,
   onRunManualRecon,
   onDownloadPdf,
+  matchedScannerContacts = [],
+  includeScannerContactsInPdf = true,
+  onIncludeScannerContactsInPdfChange,
   onContinueNextBatch,
   onFreshRescan,
   onStopRecon,
@@ -238,7 +255,7 @@ export function ReconView({
   }, [result]);
 
   const visibleTabIds = useMemo(() => {
-    const ids = new Set<ReconSectionTab>(['all']);
+    const ids = new Set<ReconSectionTab>(['all', 'graph']);
     if (resultModules.business || resultModules.registries) ids.add('business');
     if (resultModules.publicFiles || resultModules.wayback || resultModules.ecosystem) {
       ids.add('files');
@@ -252,12 +269,14 @@ export function ReconView({
     ) {
       ids.add('dns_tls');
     }
-    if (resultModules.ctSubdomains) ids.add('subdomains');
+    if (resultModules.ctSubdomains || resultModules.activeSubdomains) ids.add('subdomains');
     if (
       resultModules.emailIntel ||
       resultModules.saasAndTracking ||
       resultModules.documentMeta ||
-      resultModules.reputation
+      resultModules.reputation ||
+      resultModules.dpoAndPrivacy ||
+      resultModules.githubIntel
     ) {
       ids.add('deep');
     }
@@ -988,7 +1007,13 @@ export function ReconView({
                       ) : (
                         <FileDown className="w-3.5 h-3.5" />
                       )}
-                      <span>{pdfLoading ? 'Generowanie PDF...' : 'Pobierz pełny raport PDF'}</span>
+                      <span>
+                        {pdfLoading
+                          ? 'Generowanie PDF...'
+                          : matchedScannerContacts.length > 0 && includeScannerContactsInPdf
+                            ? `Wspólny PDF (OSINT + ${matchedScannerContacts.length} e-maili)`
+                            : 'Pobierz pełny raport PDF'}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -1195,6 +1220,7 @@ export function ReconView({
               {(
                 [
                   { id: 'all' as const, label: 'Wszystkie', visible: true },
+                  { id: 'graph' as const, label: 'Mapa powiązań', visible: true },
                   {
                     id: 'business' as const,
                     label: '1. Firma i rejestry',
@@ -1223,16 +1249,18 @@ export function ReconView({
                   {
                     id: 'subdomains' as const,
                     label: `5. Subdomeny (${result.ctSubdomains.totalUniqueSubdomains})`,
-                    visible: resultModules.ctSubdomains,
+                    visible: resultModules.ctSubdomains || resultModules.activeSubdomains,
                   },
                   {
                     id: 'deep' as const,
-                    label: '6. E-mail, SaaS, PDF i reputacja',
+                    label: '6. E-mail, IOD, GitHub, SaaS',
                     visible:
                       resultModules.emailIntel ||
                       resultModules.saasAndTracking ||
                       resultModules.documentMeta ||
-                      resultModules.reputation,
+                      resultModules.reputation ||
+                      resultModules.dpoAndPrivacy ||
+                      resultModules.githubIntel,
                   },
                 ]
               )
@@ -1277,6 +1305,29 @@ export function ReconView({
                 <Download className="w-3.5 h-3.5 text-slate-500" />
                 <span>Eksportuj JSON</span>
               </button>
+
+              {matchedScannerContacts.length > 0 && onIncludeScannerContactsInPdfChange && (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-50/70 border border-emerald-200 rounded-lg text-xs text-emerald-900">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none whitespace-nowrap">
+                    <input
+                      type="checkbox"
+                      checked={includeScannerContactsInPdf}
+                      onChange={(e) => onIncludeScannerContactsInPdfChange(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-emerald-300 text-blue-700 focus:ring-blue-700"
+                    />
+                    <span className="font-medium">
+                      Dołącz e-maile ze Skanera ({matchedScannerContacts.length})
+                    </span>
+                  </label>
+                  <InfoPopover
+                    title={RECON_TOGGLE_HELP.includeScannerEmailsInPdf.title}
+                    description={RECON_TOGGLE_HELP.includeScannerEmailsInPdf.description}
+                    details={RECON_TOGGLE_HELP.includeScannerEmailsInPdf.details}
+                    tip={RECON_TOGGLE_HELP.includeScannerEmailsInPdf.tip}
+                  />
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={onDownloadPdf}
@@ -1288,10 +1339,21 @@ export function ReconView({
                 ) : (
                   <FileDown className="w-3.5 h-3.5" />
                 )}
-                <span>{pdfLoading ? 'Generowanie PDF...' : 'Pobierz PDF'}</span>
+                <span>
+                  {pdfLoading
+                    ? 'Generowanie PDF...'
+                    : matchedScannerContacts.length > 0 && includeScannerContactsInPdf
+                      ? `Wspólny PDF (OSINT + ${matchedScannerContacts.length} e-maili)`
+                      : 'Pobierz PDF'}
+                </span>
               </button>
             </div>
           </div>
+
+          {/* Interactive OSINT Relationship Graph */}
+          {showSection('graph') && (
+            <OsintGraph result={result} matchedContacts={matchedScannerContacts} />
+          )}
 
           {/* ================================================================= */}
           {/* SECTION 1: Dane kontaktowe i firmowe ze strony                    */}
@@ -2306,6 +2368,19 @@ export function ReconView({
             showSaasAndTracking={showSection('deep') && resultModules.saasAndTracking}
             showDocumentMeta={showSection('deep') && resultModules.documentMeta}
             showReputation={showSection('deep') && resultModules.reputation}
+          />
+
+          {/* Advanced OSINT: Active Subdomains (HTTP/Takeover), DPO/IOD & GDPR, GitHub Orgs & Repos */}
+          <ReconAdvancedSections
+            result={result}
+            showActiveSubdomains={
+              showSection('subdomains') && Boolean(resultModules.activeSubdomains)
+            }
+            showDpoPrivacy={showSection('deep') && Boolean(resultModules.dpoAndPrivacy)}
+            showGithubIntel={showSection('deep') && Boolean(resultModules.githubIntel)}
+            copiedId={copiedId}
+            onCopy={handleCopy}
+            onSendToEmailScanner={onSendToEmailScanner}
           />
         </section>
       )}

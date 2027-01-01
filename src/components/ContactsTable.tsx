@@ -1,19 +1,26 @@
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Copy,
   Download,
   ExternalLink,
+  FileSpreadsheet,
+  Loader2,
   Pencil,
   Search,
+  ShieldCheck,
   X,
+  XCircle,
 } from 'lucide-react';
 import { Fragment, useMemo, useState } from 'react';
-import type { ExtractedContact } from '../types.ts';
+import type { ExtractedContact, ExtractionResult } from '../types.ts';
+import { exportContactsToExcel } from '../utils/excelExport.ts';
 import {
   buildExportFilename,
   contactsToCsv,
@@ -22,17 +29,21 @@ import {
   isSafeHttpUrl,
   labelCategory,
   labelNameSource,
+  labelVerificationStatus,
   triggerFileDownload,
 } from '../utils/export.ts';
 
 type FilterMode = 'all' | 'person' | 'department' | 'unnamed';
-type SortColumn = 'recipientName' | 'email' | 'classification' | 'sourceUrl';
+type SortColumn = 'recipientName' | 'email' | 'verification' | 'classification' | 'sourceUrl';
 type SortDirection = 'asc' | 'desc';
 
 interface ContactsTableProps {
   contacts: ExtractedContact[];
   siteName: string;
   primaryHost?: string;
+  scanResult?: ExtractionResult | null;
+  verifyingEmails?: boolean;
+  onVerifyEmails?: () => void;
   onUpdateContact: (email: string, updates: { recipientName: string; role: string }) => void;
 }
 
@@ -61,6 +72,9 @@ export function ContactsTable({
   contacts,
   siteName,
   primaryHost,
+  scanResult,
+  verifyingEmails = false,
+  onVerifyEmails,
   onUpdateContact,
 }: ContactsTableProps) {
   const [query, setQuery] = useState('');
@@ -119,6 +133,13 @@ export function ContactsTable({
 
     const dir = sortDirection === 'asc' ? 1 : -1;
     return [...list].sort((a, b) => {
+      if (sortColumn === 'verification') {
+        const scoreA = a.verification ? a.verification.score : -1;
+        const scoreB = b.verification ? b.verification.score : -1;
+        if (scoreA !== scoreB) return (scoreB - scoreA) * dir;
+        return a.email.localeCompare(b.email, 'pl');
+      }
+
       let valA = '';
       let valB = '';
 
@@ -202,6 +223,11 @@ export function ContactsTable({
     triggerFileDownload(csv, buildExportFilename(siteName, 'csv'), 'text/csv;charset=utf-8;');
   };
 
+  const handleExportExcel = () => {
+    if (activeSelection.length === 0) return;
+    exportContactsToExcel(activeSelection, siteName, scanResult);
+  };
+
   const handleExportJson = () => {
     const payload = JSON.stringify(
       activeSelection.map((c) => ({
@@ -209,6 +235,9 @@ export function ContactsTable({
         stanowisko: c.role,
         email: c.email,
         typ: labelCategory(c.category),
+        jakoscMx: c.verification ? labelVerificationStatus(c.verification.status) : 'Niesprawdzony',
+        ocenaMx: c.verification?.score ?? null,
+        serwerMx: c.verification?.mxHosts[0] || '',
         zrodloNazwy: labelNameSource(c.nameSource),
         stronaZrodlowa: c.sourceUrl,
       })),
@@ -221,6 +250,21 @@ export function ContactsTable({
       'application/json;charset=utf-8;'
     );
   };
+
+  const verificationStats = useMemo(() => {
+    let checked = 0;
+    let valid = 0;
+    let risky = 0;
+    let invalid = 0;
+    for (const c of contacts) {
+      if (!c.verification) continue;
+      checked++;
+      if (c.verification.status === 'valid') valid++;
+      else if (c.verification.status === 'risky') risky++;
+      else invalid++;
+    }
+    return { checked, valid, risky, invalid };
+  }, [contacts]);
 
   const startEditing = (contact: ExtractedContact) => {
     setEditingEmail(contact.email);
@@ -311,6 +355,30 @@ export function ContactsTable({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onVerifyEmails && (
+            <button
+              type="button"
+              onClick={onVerifyEmails}
+              disabled={verifyingEmails || contacts.length === 0}
+              title="Sprawdza składnię, aktywność rekordów DNS MX, domeny tymczasowe i adresy no-reply bez wysyłania wiadomości e-mail"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 disabled:opacity-45 transition-colors whitespace-nowrap shrink-0"
+            >
+              {verifyingEmails ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
+                  <span>Weryfikacja MX...</span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>
+                    {verificationStats.checked > 0 ? 'Sprawdź MX ponownie' : 'Zweryfikuj e-maile (MX)'}
+                  </span>
+                </>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleCopyNameEmailPairs}
@@ -363,6 +431,17 @@ export function ContactsTable({
 
           <button
             type="button"
+            onClick={handleExportExcel}
+            disabled={activeSelection.length === 0}
+            title="Pobierz wieloarkuszowy plik Excel (.xlsx) z podziałem na Osoby, Działy i Podsumowanie"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-900 bg-white border border-emerald-300 rounded-lg hover:bg-emerald-50 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+            <span>Excel (.xlsx)</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleExportCsv}
             disabled={activeSelection.length === 0}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
@@ -372,6 +451,31 @@ export function ContactsTable({
           </button>
         </div>
       </div>
+
+      {verificationStats.checked > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-semibold text-slate-800">
+              Weryfikacja jakości (bez wysyłki e-mail):
+            </span>
+            <span className="inline-flex items-center gap-1 text-emerald-800 font-mono tabular-nums">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              MX OK: {verificationStats.valid}
+            </span>
+            <span className="inline-flex items-center gap-1 text-amber-800 font-mono tabular-nums">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+              Ryzykowne: {verificationStats.risky}
+            </span>
+            <span className="inline-flex items-center gap-1 text-red-700 font-mono tabular-nums">
+              <XCircle className="w-3.5 h-3.5 text-red-600" />
+              Błędne / Brak MX: {verificationStats.invalid}
+            </span>
+          </div>
+          <span className="text-[11px] text-slate-500">
+            Sprawdzenie DNS MX/A + filtr domen tymczasowych i no-reply
+          </span>
+        </div>
+      )}
 
       {/* Data Grid */}
       <div className="border border-slate-200 rounded-lg bg-white overflow-x-auto">
@@ -411,6 +515,18 @@ export function ContactsTable({
                   {renderSortIcon('email')}
                 </button>
               </th>
+              <th aria-sort={getAriaSort('verification')} className="py-2.5 px-3 min-w-[155px]">
+                <button
+                  type="button"
+                  onClick={() => handleToggleSort('verification')}
+                  className={`inline-flex items-center gap-1.5 hover:text-slate-900 transition-colors whitespace-nowrap ${
+                    sortColumn === 'verification' ? 'text-slate-900 font-semibold' : ''
+                  }`}
+                >
+                  <span>Jakość (MX)</span>
+                  {renderSortIcon('verification')}
+                </button>
+              </th>
               <th aria-sort={getAriaSort('classification')} className="py-2.5 px-3 min-w-[180px]">
                 <button
                   type="button"
@@ -441,7 +557,7 @@ export function ContactsTable({
           <tbody className="divide-y divide-slate-200/80 text-sm">
             {filteredContacts.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-10 px-4 text-center text-sm text-slate-500">
+                <td colSpan={7} className="py-10 px-4 text-center text-sm text-slate-500">
                   Brak wyników pasujących do wybranych filtrów.
                 </td>
               </tr>
@@ -554,6 +670,48 @@ export function ContactsTable({
                       </td>
 
                       <td className="py-3 px-3">
+                        {contact.verification ? (
+                          <div className="space-y-0.5" title={contact.verification.reasons.join(' · ')}>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border ${
+                                contact.verification.status === 'valid'
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                  : contact.verification.status === 'risky'
+                                    ? 'bg-amber-50 border-amber-200 text-amber-800'
+                                    : 'bg-red-50 border-red-200 text-red-700'
+                              }`}
+                            >
+                              {contact.verification.status === 'valid' ? (
+                                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                              ) : contact.verification.status === 'risky' ? (
+                                <AlertTriangle className="w-3 h-3 shrink-0" />
+                              ) : (
+                                <XCircle className="w-3 h-3 shrink-0" />
+                              )}
+                              <span>
+                                {contact.verification.status === 'valid'
+                                  ? `MX OK · ${contact.verification.score}`
+                                  : contact.verification.isDisposable
+                                    ? 'Tymczasowy'
+                                    : contact.verification.isNoReply
+                                      ? 'No-reply'
+                                      : contact.verification.status === 'risky'
+                                        ? `Ograniczony · ${contact.verification.score}`
+                                        : 'Brak MX'}
+                              </span>
+                            </span>
+                            {contact.verification.mxHosts[0] && (
+                              <div className="text-[10px] font-mono text-slate-500 truncate max-w-[160px]">
+                                {contact.verification.mxHosts[0]}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Niesprawdzony</span>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-3">
                         <div className="text-xs text-slate-600 flex items-center gap-1.5 flex-wrap">
                           <span className="font-medium text-slate-700">
                             {labelCategory(contact.category)}
@@ -601,7 +759,7 @@ export function ContactsTable({
                               <Pencil className="w-3.5 h-3.5" />
                             )}
                           </button>
-                          {contact.contextSnippet && (
+                          {(contact.contextSnippet || contact.verification) && (
                             <button
                               type="button"
                               onClick={() =>
@@ -609,8 +767,8 @@ export function ContactsTable({
                                   curr === contact.email ? null : contact.email
                                 )
                               }
-                              aria-label={`Pokaż kontekst dla ${contact.email}`}
-                              title="Pokaż fragment tekstu ze strony"
+                              aria-label={`Pokaż szczegóły dla ${contact.email}`}
+                              title="Pokaż kontekst i szczegóły weryfikacji"
                               className="p-1.5 rounded text-slate-400 hover:text-slate-900 hover:bg-slate-100 transition-colors"
                             >
                               {isExpanded ? (
@@ -624,15 +782,27 @@ export function ContactsTable({
                       </td>
                     </tr>
 
-                    {isExpanded && contact.contextSnippet && (
+                    {isExpanded && (contact.contextSnippet || contact.verification) && (
                       <tr className="bg-slate-50/70">
-                        <td colSpan={6} className="px-4 py-2.5 pl-14 text-xs text-slate-600">
-                          <span className="font-medium text-slate-700 mr-2">
-                            Fragment ze strony:
-                          </span>
-                          <span className="font-mono text-[12px] text-slate-600 break-words">
-                            {contact.contextSnippet}
-                          </span>
+                        <td colSpan={7} className="px-4 py-2.5 pl-14 text-xs text-slate-600 space-y-1.5">
+                          {contact.verification && (
+                            <div>
+                              <span className="font-medium text-slate-700 mr-2">
+                                Weryfikacja MX ({contact.verification.score}/100):
+                              </span>
+                              <span>{contact.verification.reasons.join(' · ')}</span>
+                            </div>
+                          )}
+                          {contact.contextSnippet && (
+                            <div>
+                              <span className="font-medium text-slate-700 mr-2">
+                                Fragment ze strony:
+                              </span>
+                              <span className="font-mono text-[12px] text-slate-600 break-words">
+                                {contact.contextSnippet}
+                              </span>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     )}
