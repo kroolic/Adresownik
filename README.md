@@ -2,7 +2,7 @@
 
 **Adresownik** to otwarte narzędzie (open-source) do automatycznego wyszukiwania publicznych adresów e-mail wraz z dopasowaniem nazw adresatów oraz do przeprowadzania **pasywnego rekonesansu OSINT domen internetowych** — całkowicie **bez płatnych kluczy API** i z możliwością wygenerowania kompletnego raportu **PDF** z opisem znaczenia każdej wykrytej informacji.
 
-> **Wersja:** `1.10.0` · **Repozytorium:** https://github.com/kroolic/adresownik · **Stack:** React 19, TypeScript, Vite, Tailwind CSS, Node.js, Express, PDFKit, write-excel-file (`.xlsx`)
+> **Wersja:** `1.10.2` · **Repozytorium:** https://github.com/kroolic/adresownik · **Stack:** React 19, TypeScript, Vite, Tailwind CSS, Node.js, Express, PDFKit, write-excel-file (`.xlsx`)
 
 ---
 
@@ -57,30 +57,82 @@ Każdy z **25 modułów** można niezależnie włączać/wyłączać przełączn
 
 ---
 
-## Wymagania
+## Jak uruchomić Adresownika lokalnie (na własnym komputerze)
 
-- **Node.js 20+** (zalecane Node.js 22 LTS)
-- **npm** (dołączony do Node.js)
+To najprostszy, darmowy i najbardziej prywatny sposób korzystania z aplikacji — **nie potrzebujesz żadnego hostingu ani serwera**. Wszystko działa bezpośrednio na Twoim komputerze (Windows, macOS lub Linux), a panel otwierasz w zwykłej przeglądarce.
 
-> **Uwaga:** Aplikacja wymaga środowiska **Node.js** po stronie serwera (Express). Nie zadziała po wgraniu samych plików na klasyczny hosting wyłącznie PHP/HTML przez FTP, ponieważ zapytania DNS, TLS, RDAP, pobieranie stron bez ograniczeń CORS oraz generowanie raportu PDF odbywają się na backendzie.
+### Krok 1 — Zainstaluj Node.js
+1. Pobierz i zainstaluj **Node.js 22 LTS** (minimum **Node.js 20+**) ze strony: https://nodejs.org
+2. Podczas instalacji (szczególnie na Windows) pozostaw domyślne opcje, aby polecenia `node` i `npm` zostały dodane do systemu.
+3. Aby sprawdzić poprawność instalacji, otwórz terminal (Wiersz polecenia / PowerShell / Terminal) i wpisz:
+   ```bash
+   node -v
+   npm -v
+   ```
 
----
+### Krok 2 — Pobierz kod projektu
+- **Przez Git:**
+  ```bash
+  git clone https://github.com/kroolic/adresownik.git
+  cd adresownik
+  ```
+- **Bez Gita:** wejdź na https://github.com/kroolic/adresownik, kliknij zielony przycisk **Code → Download ZIP**, rozpakuj archiwum i otwórz terminal wewnątrz rozpakowanego folderu.
 
-## Szybki start (lokalnie)
-
+### Krok 3 — Zainstaluj zależności i uruchom aplikację
 ```bash
-# 1. Sklonuj repozytorium
-git clone https://github.com/kroolic/adresownik.git
-cd adresownik
-
-# 2. Zainstaluj zależności
+# 1. Instalacja bibliotek (wystarczy wykonać raz, lub ponownie po aktualizacji kodu)
 npm install
 
-# 3. Uruchom w trybie deweloperskim (serwer + Vite na porcie 3000)
+# 2. Uruchomienie aplikacji (jednocześnie interfejs WWW i serwer analizy)
 npm run dev
 ```
 
-Aplikacja będzie dostępna pod adresem: **http://localhost:3000**
+### Krok 4 — Otwórz w przeglądarce
+Wejdź pod adres: **http://localhost:3000**
+
+- **Zatrzymanie aplikacji:** naciśnij `Ctrl + C` w oknie terminala.
+- **Kolejne uruchomienia:** wystarczy wejść do folderu projektu i wpisać `npm run dev` (bez ponownego `npm install`).
+- **Zajęty port 3000:** możesz uruchomić na innym porcie, np. `PORT=3005 npm run dev` (Linux/macOS) lub w PowerShell: `$env:PORT=3005; npm run dev`.
+- **Tryb produkcyjny lokalnie:**
+  ```bash
+  npm run build
+  NODE_ENV=production npm start
+  ```
+  *(Polecenie `npm start` uruchamia `node server.ts` natywnie na **Node.js 22.6+**. Na starszym Node.js 20 użyj `NODE_ENV=production npx tsx server.ts`.)*
+
+---
+
+## Wdrożenie na serwerze — jakie warunki musi spełniać hosting?
+
+Jeśli zamiast uruchamiania lokalnego chcesz udostępnić Adresownika w Internecie na własnym hostingu, serwer **musi spełniać poniższe wymagania techniczne**:
+
+| Warunek | Wymaganie | Dlaczego to jest konieczne? |
+| --- | --- | --- |
+| **Środowisko Node.js lub Docker** | **Node.js 22 LTS** (zalecane) lub **Node.js 20+** (z `tsx`), albo uruchamianie kontenera **Docker** (`Dockerfile` w repozytorium) | Aplikacja posiada pełny backend Express (`server.ts`). Sam frontend z folderu `dist/` nie potrafi wykonywać zapytań DNS/TLS/RDAP ani pobierać obcych stron z powodu ograniczeń CORS przeglądarki. |
+| **Utrzymywanie procesu w tle** | Możliwość uruchomienia stałego procesu serwera HTTP (`node server.ts` / PM2 / systemd / Passenger / kontener PaaS) | Backend nasłuchuje na porcie ze zmiennej `PORT` (domyślnie `3000`) i obsługuje wszystkie żądania `/api/*` oraz generowanie plików PDF. |
+| **Ruch sieciowy wychodzący** | Otwarte połączenia wychodzące **HTTP/HTTPS (80, 443)**, zapytania **DNS (53)** oraz połączenia **TLS** do publicznych hostów | Skaner i 25 modułów OSINT odpytują badane strony WWW, serwery DNS/MX, certyfikaty SSL/TLS, RDAP/WHOIS oraz publiczne API (VAT MF, KRS, VIES, `crt.sh`, Wayback, GitHub, GLEIF). |
+| **Reverse Proxy pod `/api/*`** | Przekierowanie żądań WWW i `/api/*` (lub `/adresownik/api/*`) z serwera brzegowego (Nginx / Apache / LiteSpeed / proxy PaaS) do procesu Node.js | Bez przekierowania zapytań `/api/*` serwer WWW zwróci stronę HTML (`index.html` lub błąd 404) zamiast odpowiedzi JSON z backendu. |
+| **Obsługa długich zapytań / strumieni** | Timeout proxy zalecany **300–360 s** oraz wyłączenie buforowania (`proxy_buffering off;`) dla paska postępu na żywo | Skanowanie wielu podstron i 25 modułów OSINT trwa od kilku sekund do kilku minut. Od v1.10.1 serwer wysyła sygnał *keepalive* co 8 s i posiada automatyczny fallback bez strumieniowania, ale bardzo krótkie limity (np. 15–30 s) mogą przerywać ciężkie skany. |
+| **Pamięć RAM i dysk** | Min. **512 MB RAM** (zalecane **1 GB RAM**) i ok. 300–400 MB miejsca na zależności `node_modules` | Analiza do 1000 podstron, parsowanie dokumentów PDF/Office/EXIF oraz składanie wielostronicowych raportów PDF w pamięci. |
+| **Czcionki TrueType (Linux/Docker)** | Pakiety `fonts-liberation` lub `fonts-dejavu-core` (zainstalowane automatycznie w gotowym `Dockerfile`) | Zapewniają poprawne renderowanie wszystkich polskich znaków (`ąęćłńóśźż`) w generowanych raportach PDF i instrukcji PDF. |
+
+> **Ważne — dlaczego zwykły hosting WWW (PHP / FTP) NIE zadziała?**
+> Klasyczne pakiety hostingu współdzielonego (wyłącznie PHP, HTML, MySQL i dostęp FTP, bez możliwości uruchomienia procesu Node.js) **nie uruchomią backendu `server.ts`**. Wgranie przez FTP wyłącznie zawartości folderu `dist/` wyświetli interfejs strony, ale każda próba skanowania zakończy się komunikatem o braku połączenia z API lub zwróceniu strony HTML zamiast API.
+
+### Jakie rodzaje hostingu nadają się do Adresownika?
+1. **Platformy chmurowe (PaaS) z obsługą Docker / Node.js** — np. **Render.com** (w repozytorium znajdują się gotowe pliki `Dockerfile` oraz `render.yaml`, wystarczy utworzyć *Web Service* podpięty pod repozytorium GitHub), **Railway**, **Fly.io**, **Koyeb**, **Coolify**.
+2. **Serwer VPS (Linux)** — np. Ubuntu/Debian z zainstalowanym **Node.js 22**, menedżerem procesów **PM2** (lub `systemd`) i serwerem **Nginx / Caddy** jako reverse proxy, albo wdrożenie 1 poleceniem przez **Docker**.
+3. **Hosting współdzielony z obsługą aplikacji Node.js** — tylko pakiety, które w panelu (np. cPanel *Setup Node.js App*, DirectAdmin / Phusion Passenger, MyDevil) pozwalają uruchomić aplikację Node.js 20+/22 z własnym plikiem startowym oraz zezwalają na wychodzące połączenia HTTP/HTTPS i DNS.
+
+### Weryfikacja działania po wdrożeniu
+Po uruchomieniu serwera otwórz w przeglądarce adres diagnostyczny:
+- dla domeny głównej: `https://twojadomena.pl/api/health`
+- dla podkatalogu `/adresownik`: `https://twojadomena.pl/adresownik/api/health`
+
+Poprawnie uruchomiony backend zwróci odpowiedź JSON w formacie:
+```json
+{"ok":true,"service":"adresownik-api","version":"1.10.2","basePath":"/adresownik"}
+```
 
 ---
 
@@ -97,26 +149,29 @@ Skopiuj `.env.example` do `.env` i dostosuj według potrzeb:
 
 ---
 
-## Uruchomienie produkcyjne i wdrożenie w podkatalogu (np. `/adresownik`)
+## Przykłady wdrożenia (Docker, VPS / Nginx, podkatalog `/adresownik`)
 
-### Budowanie i start
+### Opcja A — Docker (zalecana na VPS i Render.com)
+Repozytorium zawiera gotowy `Dockerfile` (oparty na `node:22-slim`, z doinstalowanymi czcionkami `fonts-liberation` i `fonts-dejavu-core` dla polskich znaków w PDF) oraz `render.yaml`:
 ```bash
-npm install
-npm run build
-NODE_ENV=production PORT=3000 npx tsx server.ts
+docker build -t adresownik .
+docker run -d --name adresownik -p 3000:3000 -e NODE_ENV=production -e BASE_PATH=/ adresownik
 ```
-*(Na Node.js 22.6+ można uruchomić bezpośrednio przez `NODE_ENV=production npm start`.)*
 
-### Wdrożenie w podkatalogu `/adresownik`
-Aplikacja jest domyślnie skonfigurowana pod katalog `/adresownik/` (`base: '/adresownik/'` w buildzie produkcyjnym, zapytania API pod `/adresownik/api/...` oraz domyślne `BASE_PATH=/adresownik` na serwerze):
+### Opcja B — Bezpośrednio na VPS (Node.js + Nginx)
+Frontend budowany jest ze ścieżkami względnymi (`base: './'`), a ścieżka API wyznaczana jest dynamicznie z adresu URL przeglądarki — ta sama paczka `dist/` działa bez przebudowywania zarówno pod `/`, jak i pod `/adresownik/` czy dowolnym innym podkatalogiem.
 
 1. Zbuduj frontend na serwerze:
    ```bash
    npm install
    npm run build
    ```
-2. Uruchom backend z ustawionym `BASE_PATH`:
+2. Uruchom backend (np. przez PM2 lub systemd):
    ```bash
+   # Node.js 22.6+:
+   NODE_ENV=production PORT=3000 BASE_PATH=/adresownik npm start
+
+   # Node.js 20:
    NODE_ENV=production PORT=3000 BASE_PATH=/adresownik npx tsx server.ts
    ```
 3. Przykładowa konfiguracja **Nginx** jako reverse proxy pod `https://twojadomena.pl/adresownik/`:
@@ -139,8 +194,10 @@ Aplikacja jest domyślnie skonfigurowana pod katalog `/adresownik/` (`base: '/ad
 ## Struktura projektu
 
 ```text
-├── server.ts                          # Serwer Express (API, strumieniowanie NDJSON, obsługa BASE_PATH i dist/)
-├── vite.config.ts                     # Konfiguracja Vite (base: '/adresownik/' w buildzie produkcyjnym)
+├── Dockerfile                         # Gotowy obraz Docker (Node 22 + polskie czcionki PDF)
+├── render.yaml                        # Konfiguracja Blueprint dla platformy Render.com
+├── server.ts                          # Serwer Express (API, /api/health, strumieniowanie NDJSON, obsługa BASE_PATH i dist/)
+├── vite.config.ts                     # Konfiguracja Vite (względne ścieżki base: './' w buildzie produkcyjnym)
 ├── index.html                         # Punkt wejścia HTML, favicon SVG i inicjalizacja motywu dzień/noc
 ├── src/
 │   ├── App.tsx                        # Główny widok skanera e-maili, pasek górny z klikalnym logo i motywem

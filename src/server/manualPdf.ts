@@ -506,7 +506,7 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
       ['Data wygenerowania PDF', generatedAt],
       [
         'Zakres dokumentacji',
-        'Skaner e-mail (URL, podstrony, subdomeny crt.sh 10–100, weryfikacja MX bez wysyłki, eksport Excel .xlsx / CSV / JSON), 11 ustawień crawlera, 25 modułów rekonesansu OSINT (w tym rachunki IBAN/BDO/e-commerce, komunikatory i zespół, audyt dostarczalności poczty i TLS, chmura/CMS/JS, metadane Office i EXIF/GPS, powiązania Reverse OSINT), porównywarka zmian (Diff), graf powiązań OSINT, wspólny raport PDF oraz pełna historia wersji.',
+        'Skaner e-mail (URL, podstrony, subdomeny crt.sh 10–100, weryfikacja MX bez wysyłki, eksport Excel .xlsx / CSV / JSON), 11 ustawień crawlera, 25 modułów rekonesansu OSINT (w tym rachunki IBAN/BDO/e-commerce, komunikatory i zespół, audyt dostarczalności poczty i TLS, chmura/CMS/JS, metadane Office i EXIF/GPS, powiązania Reverse OSINT), porównywarka zmian (Diff), graf powiązań OSINT, wspólny raport PDF, instrukcja uruchomienia lokalnego, wymagania hostingu oraz pełna historia wersji.',
       ],
     ]);
 
@@ -518,7 +518,7 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
       '04.  Pasywny rekonesans OSINT, graf powiązań, porównywarka zmian (Diff) i wspólny PDF',
       '05.  Szczegółowy opis wszystkich 25 modułów rekonesansu (przełączniki TAK / NIE)',
       '06.  Historia skanowań, wznawianie serii oraz podgląd robots.txt i security.txt',
-      '07.  Bezpieczeństwo, RODO, obejście blokad WAF i instalacja na hostingu (/adresownik)',
+      '07.  Uruchomienie lokalne, wymagania hostingu, bezpieczeństwo, RODO i problemy',
       '08.  Historia zmian i nowości w kolejnych wersjach (aktualizowana automatycznie)',
     ];
     const tocH = 26 + tocItems.length * 15.5 + 8;
@@ -740,8 +740,72 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
     // =========================================================================
     drawChapterHeader(
       '07',
-      'Bezpieczeństwo, RODO, najczęstsze problemy i wdrożenie',
-      'Dobre praktyki prawne, obsługa blokad Cloudflare/WAF oraz publikacja w katalogu /adresownik.'
+      'Uruchomienie lokalne, wymagania hostingu, bezpieczeństwo i RODO',
+      'Jak uruchomić Adresownika na własnym komputerze, jaki hosting wybrać oraz jak rozwiązywać typowe problemy.'
+    );
+
+    drawSubHeading('Jak uruchomić aplikację lokalnie na własnym komputerze');
+    drawParagraph(
+      'Najprostszym, całkowicie darmowym i najbardziej prywatnym sposobem korzystania z Adresownika jest uruchomienie go lokalnie na własnym komputerze (Windows, macOS lub Linux) — bez konieczności wykupywania hostingu. Wszystkie analizy wykonują się wtedy bezpośrednio na Twoim sprzęcie, a interfejs otwierasz w przeglądarce.'
+    );
+    drawBulletList([
+      {
+        lead: 'Krok 1 — Zainstaluj Node.js',
+        body: 'Pobierz i zainstaluj bezpłatne środowisko Node.js 22 LTS (minimum Node.js 20+) ze strony https://nodejs.org. Podczas instalacji (szczególnie w systemie Windows) pozostaw domyślne ustawienia, aby polecenia „node” i „npm” działały w terminalu.',
+      },
+      {
+        lead: 'Krok 2 — Pobierz kod projektu z GitHuba',
+        body: `Sklonuj repozytorium poleceniem „git clone ${APP_GITHUB_URL}.git” i wejdź do folderu „adresownik”, albo otwórz stronę ${APP_GITHUB_URL} w przeglądarce, kliknij „Code -> Download ZIP” i rozpakuj archiwum na dysku.`,
+      },
+      {
+        lead: 'Krok 3 — Zainstaluj zależności i uruchom',
+        body: 'Otwórz terminal (Wiersz polecenia / PowerShell / Terminal) w folderze projektu i wpisz najpierw „npm install” (wystarczy wykonać raz lub po aktualizacji kodu), a następnie „npm run dev”. Polecenie uruchomi jednocześnie interfejs WWW oraz lokalny serwer analizy.',
+      },
+      {
+        lead: 'Krok 4 — Otwórz panel w przeglądarce',
+        body: 'Wejdź pod adres http://localhost:3000. Aby zakończyć pracę serwera, naciśnij Ctrl + C w oknie terminala. Przy kolejnych uruchomieniach wystarczy samo polecenie „npm run dev”. W razie zajętego portu 3000 możesz uruchomić aplikację na innym porcie (np. PORT=3005 npm run dev). Do lokalnego uruchomienia wersji produkcyjnej użyj „npm run build”, a następnie „NODE_ENV=production npm start” (Node 22.6+) lub „NODE_ENV=production npx tsx server.ts” (Node 20).',
+      },
+    ]);
+
+    drawSubHeading('Jakie warunki musi spełniać hosting (jeśli nie uruchamiasz lokalnie)?');
+    drawParagraph(
+      'Jeśli chcesz udostępnić Adresownika w Internecie na własnym serwerze zamiast uruchamiać go na komputerze, wybrany hosting musi obsługiwać aplikacje backendowe Node.js lub kontenery Docker. Poniższa tabela przedstawia kompletne wymagania techniczne:'
+    );
+    drawKeyValueTable([
+      [
+        'Środowisko Node.js lub Docker',
+        'Wymagane Node.js 22 LTS (zalecane) lub Node.js 20+ (z „npx tsx server.ts”), albo obsługa kontenerów Docker (gotowe pliki Dockerfile i render.yaml są w repozytorium).',
+      ],
+      [
+        'Stały proces serwera w tle',
+        'Możliwość utrzymywania działającego procesu Express (server.ts) nasłuchującego na porcie ze zmiennej środowiskowej PORT (domyślnie 3000) — np. przez PM2, systemd, Phusion Passenger lub platformę PaaS.',
+      ],
+      [
+        'Połączenia sieciowe wychodzące',
+        'Serwer musi pozwalać na wychodzący ruch HTTP/HTTPS (porty 80/443), zapytania DNS (port 53) oraz połączenia TLS do publicznych domen i otwartych rejestrów (VAT MF, KRS, VIES, crt.sh, Wayback, GitHub, GLEIF).',
+      ],
+      [
+        'Reverse Proxy dla /api/*',
+        'Serwer brzegowy (Nginx, Apache, LiteSpeed lub proxy platformy PaaS) musi przekierowywać żądania WWW i /api/* (lub /adresownik/api/*) na port aplikacji Node.js. Zalecane wyłączenie buforowania (proxy_buffering off) i timeout 300–360 s (od v1.10.1 serwer wysyła dodatkowo keepalive co 8 s i automatycznie przełącza się na tryb bez strumieniowania, jeśli proxy zerwie strumień).',
+      ],
+      [
+        'Pamięć RAM i czcionki PDF',
+        'Minimum 512 MB RAM (zalecane 1 GB RAM dla skanów do 1000 podstron i raportów PDF). Na serwerach Linux/Docker zalecane pakiety czcionek „fonts-liberation” lub „fonts-dejavu-core” (już wbudowane w Dockerfile), aby PDF zawierał pełne polskie znaki.',
+      ],
+      [
+        'Kompatybilne środowiska',
+        'Platformy PaaS (Render.com z gotowym Dockerfile/render.yaml, Railway, Fly.io, Koyeb, Coolify), własny serwer VPS (Linux + Node.js/PM2/Nginx lub Docker) oraz hosting współdzielony wyłącznie z wyraźną obsługą aplikacji Node.js (np. cPanel Setup Node.js App / Passenger).',
+      ],
+      [
+        'Test działania po wdrożeniu',
+        'Po uruchomieniu otwórz w przeglądarce adres /api/health (lub /adresownik/api/health). Prawidłowo działający backend zwróci komunikat JSON: {"ok": true, "service": "adresownik-api", ...}.',
+      ],
+    ]);
+
+    drawCallout(
+      'Ważne: dlaczego zwykły hosting WWW (PHP / HTML przez FTP) NIE zadziała?',
+      'Adresownik składa się z interfejsu React (folder dist/ po kompilacji) oraz serwera API Express (server.ts), który wykonuje zapytania HTTP/DNS/TLS i generuje pliki PDF. Samo wgranie folderu dist/ przez FTP na klasyczny hosting współdzielony (wyłącznie PHP/MySQL bez Node.js) wyświetli widok strony, ale każde skanowanie zakończy się błędem braku połączenia z serwerem analizy lub komunikatem o zwróceniu strony HTML zamiast API. Jeśli wdrażasz aplikację na kompatybilnym serwerze Node.js w katalogu głównym (/) lub podkatalogu (/adresownik/), zbuduj projekt poleceniem „npm run build” (zasoby używają ścieżek względnych „./”, a ścieżka API dobiera się automatycznie), ustaw BASE_PATH (np. / lub /adresownik) i uruchom „NODE_ENV=production npm start”.',
+      'warn'
     );
 
     drawSubHeading('Bezpieczeństwo techniczne i zasady odpowiedzialnego użycia');
@@ -763,6 +827,10 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
     drawSubHeading('Najczęstsze problemy i szybkie rozwiązania');
     drawKeyValueTable([
       [
+        'Brak połączenia z API / odpowiedź HTML',
+        'Oznacza, że na hostingu nie działa proces Node.js (server.ts) albo serwer WWW nie przekierowuje ścieżki /api/* na port aplikacji. Sprawdź endpoint /api/health, upewnij się, że hosting obsługuje Node.js/Docker lub uruchom aplikację lokalnie na swoim komputerze (npm run dev).',
+      ],
+      [
         'Strona zwraca 403 / Cloudflare',
         'Witryna blokuje automatyczne roboty. W Skanerze lub Rekonesansie przełącz na zakładkę „Wklej tekst / HTML”, skopiuj zawartość ze zwykłej przeglądarki i wklej ją do analizy. W Rekonesansie moduły infrastrukturalne (DNS, TLS, RDAP, IP/ASN, crt.sh, Wayback) działają niezależnie od blokady HTTP.',
       ],
@@ -779,13 +847,6 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
         'Upewnij się, że na stronie lub jej podstronach prawnych (Polityka prywatności, Regulamin, Kontakt) znajduje się poprawny numer NIP, REGON lub KRS oraz że włączone są jednocześnie moduły „Dane firmowe” i „Publiczne rejestry firmowe”.',
       ],
     ]);
-
-    drawSubHeading('Wdrożenie na własnym hostingu w podkatalogu /adresownik');
-    drawCallout(
-      'Wymagane środowisko uruchomieniowe (Node.js) i zmienne środowiskowe',
-      'Adresownik składa się z interfejsu React (folder dist/ po kompilacji) oraz serwera API Express (server.ts), który wykonuje zapytania HTTP/DNS/TLS i generuje pliki PDF. Samo wgranie surowych plików na zwykły hosting statyczny (HTML/PHP bez Node.js) nie uruchomi API i spowoduje pusty ekran. Zbuduj aplikację poleceniem „npm run build”, ustaw zmienną BASE_PATH=/adresownik, uruchom serwer poleceniem „NODE_ENV=production npm start” i przekieruj ścieżkę /adresownik/ na port 3000 przez reverse proxy (Nginx / Apache / LiteSpeed) lub panel Node.js.',
-      'warn'
-    );
 
     // =========================================================================
     // CHAPTER 8 — AUTOMATICALLY SYNCED RELEASE NOTES & NEW FEATURES

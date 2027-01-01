@@ -24,9 +24,18 @@ export const APP_GITHUB_URL = /^https:\/\/github\.com\/[a-zA-Z0-9._-]+\/[a-zA-Z0
   ? rawGithubEnv
   : 'https://github.com/kroolic/adresownik';
 
-export const APP_VERSION = '1.10.1';
+export const APP_VERSION = '1.10.2';
 
 export const APP_VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.10.2',
+    date: '2027-01-01',
+    title: 'Rozszerzona dokumentacja uruchomienia lokalnego i wymagań hostingu (README + instrukcja PDF)',
+    notes: [
+      'Dodano w README.md oraz w instrukcji obsługi PDF (Rozdział 07) szczegółowy poradnik krok po kroku, jak uruchomić Adresownika lokalnie na własnym komputerze (Windows, macOS, Linux) bez potrzeby posiadania hostingu.',
+      'Dodano kompletną listę wymagań technicznych dla hostingu (Node.js 22 LTS / Docker, stały proces Express, ruch wychodzący HTTP/HTTPS/DNS/TLS, reverse proxy pod /api/*, RAM, czcionki PDF, weryfikacja /api/health oraz wyjaśnienie, dlaczego zwykły hosting PHP/FTP nie wystarczy).',
+    ],
+  },
   {
     version: '1.10.1',
     date: '2027-01-01',
