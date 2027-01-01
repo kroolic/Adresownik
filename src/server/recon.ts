@@ -48,6 +48,12 @@ import {
   inspectGithubIntelligence,
 } from './reconAdvancedOsint.ts';
 import {
+  emptyBankingAndLegal,
+  emptyCommsAndTeam,
+  inspectBankingAndLegal,
+  inspectCommsAndTeam,
+} from './reconBusinessIntel.ts';
+import {
   emptyDocumentMeta,
   emptyEmailIntel,
   emptyReputation,
@@ -60,6 +66,16 @@ import {
   inspectReputationAndGleif,
   inspectSaasAndTracking,
 } from './reconDeepOsint.ts';
+import {
+  emptyCloudAndCms,
+  emptyOfficeAndExif,
+  emptyReverseOsint,
+  emptyTlsAndMailAudit,
+  inspectCloudAndCms,
+  inspectOfficeAndExif,
+  inspectReverseOsint,
+  inspectTlsAndMailAudit,
+} from './reconTechnicalIntel.ts';
 import { captureHomepageThumbnail, emptyThumbnail } from './reconThumbnail.ts';
 import {
   deriveApexDomain,
@@ -1977,6 +1993,8 @@ export function sanitizeReconConfig(raw?: Partial<ReconConfig> | null): ReconCon
     screenshot: pick('screenshot'),
     business: pick('business'),
     registries: pick('registries'),
+    bankingAndLegal: pick('bankingAndLegal'),
+    commsAndTeam: pick('commsAndTeam'),
     dpoAndPrivacy: pick('dpoAndPrivacy'),
     githubIntel: pick('githubIntel'),
     publicFiles: pick('publicFiles'),
@@ -1990,9 +2008,13 @@ export function sanitizeReconConfig(raw?: Partial<ReconConfig> | null): ReconCon
     wayback: pick('wayback'),
     ecosystem: pick('ecosystem'),
     emailIntel: pick('emailIntel'),
+    tlsAndMailAudit: pick('tlsAndMailAudit'),
     saasAndTracking: pick('saasAndTracking'),
+    cloudAndCms: pick('cloudAndCms'),
     documentMeta: pick('documentMeta'),
+    officeAndExif: pick('officeAndExif'),
     reputation: pick('reputation'),
+    reverseOsint: pick('reverseOsint'),
   };
 }
 
@@ -2192,9 +2214,13 @@ export async function runDomainRecon(
     clampedSubpages > 0 &&
     (config.business ||
       config.registries ||
+      config.bankingAndLegal ||
+      config.commsAndTeam ||
       config.dpoAndPrivacy ||
       config.emailIntel ||
-      config.documentMeta);
+      config.cloudAndCms ||
+      config.documentMeta ||
+      config.officeAndExif);
 
   const cookieJar = crawlerConfig.cookieJarEnabled ? new SessionCookieJar() : undefined;
   const warnings: string[] = [];
@@ -2259,12 +2285,17 @@ export async function runDomainRecon(
     (config.httpAndTech ||
       config.business ||
       config.registries ||
+      config.bankingAndLegal ||
+      config.commsAndTeam ||
       config.dpoAndPrivacy ||
       config.githubIntel ||
       config.ecosystem ||
       config.emailIntel ||
+      config.tlsAndMailAudit ||
       config.saasAndTracking ||
-      config.documentMeta);
+      config.cloudAndCms ||
+      config.documentMeta ||
+      config.officeAndExif);
 
   // Count exact active steps so progress bar reaches 100% accurately
   const totalSteps =
@@ -2281,12 +2312,18 @@ export async function runDomainRecon(
     (config.wayback ? 1 : 0) +
     (config.ecosystem ? 1 : 0) +
     (config.registries ? 1 : 0) +
+    (config.bankingAndLegal ? 1 : 0) +
+    (config.commsAndTeam ? 1 : 0) +
     (config.dpoAndPrivacy ? 1 : 0) +
     (config.githubIntel ? 1 : 0) +
     (config.emailIntel ? 1 : 0) +
+    (config.tlsAndMailAudit ? 1 : 0) +
     (config.saasAndTracking ? 1 : 0) +
+    (config.cloudAndCms ? 1 : 0) +
     (config.documentMeta ? 1 : 0) +
-    (config.reputation ? 1 : 0);
+    (config.officeAndExif ? 1 : 0) +
+    (config.reputation ? 1 : 0) +
+    (config.reverseOsint ? 1 : 0);
 
   const safeTotalSteps = Math.max(1, totalSteps);
   let completedSteps = 0;
@@ -2478,12 +2515,20 @@ export async function runDomainRecon(
   let stoppedEarly = false;
   let wafBlockProvider: string | null = null;
 
+  const needsCollectedPages =
+    config.dpoAndPrivacy ||
+    config.githubIntel ||
+    config.bankingAndLegal ||
+    config.commsAndTeam ||
+    config.cloudAndCms ||
+    config.officeAndExif;
+
   const collectDeepSignalsFromPage = (html: string, pageUrl: string) => {
     if (!html) return;
-    if ((config.dpoAndPrivacy || config.githubIntel) && collectedPagesForDpo.length < 25) {
+    if (needsCollectedPages && collectedPagesForDpo.length < 45) {
       const isHighValue =
-        collectedPagesForDpo.length < 4 ||
-        /polityk|prywatn|privacy|rodo|gdpr|ochrona|klauzul|kontakt|contact|regulamin|iod|dpo/i.test(
+        collectedPagesForDpo.length < 8 ||
+        /polityk|prywatn|privacy|rodo|gdpr|ochrona|klauzul|kontakt|contact|regulamin|terms|nota|praw|impressum|o-nas|about|zespol|team|zarzad|platnosc|dostaw|bip|zamowien|dotacj|iod|dpo|do-pobrania|dokument|cennik|oferta/i.test(
           pageUrl
         );
       if (isHighValue) {
@@ -2553,6 +2598,12 @@ export async function runDomainRecon(
       activeSubdomains: emptyActiveSubdomains(),
       dpoAndPrivacy: emptyDpoPrivacy(),
       githubIntel: emptyGithubIntel(),
+      bankingAndLegal: emptyBankingAndLegal(),
+      commsAndTeam: emptyCommsAndTeam(),
+      tlsAndMailAudit: emptyTlsAndMailAudit(),
+      cloudAndCms: emptyCloudAndCms(),
+      officeAndExif: emptyOfficeAndExif(),
+      reverseOsint: emptyReverseOsint(primaryIp),
       pagesScanned: [...pagesScanned],
       pendingUrls: getPendingUrlsSnapshot(queueMap),
       skippedAlreadyScanned,
@@ -2565,11 +2616,15 @@ export async function runDomainRecon(
   const needsPageAnalysisStage =
     config.business ||
     config.registries ||
+    config.bankingAndLegal ||
+    config.commsAndTeam ||
     config.dpoAndPrivacy ||
     config.githubIntel ||
     config.emailIntel ||
     config.saasAndTracking ||
-    config.documentMeta;
+    config.cloudAndCms ||
+    config.documentMeta ||
+    config.officeAndExif;
 
   if (needsPageAnalysisStage && !signal?.aborted) {
     // 2a. Check robots.txt policy if enabled in crawler settings
@@ -2948,19 +3003,25 @@ export async function runDomainRecon(
 
   const hasDeepModules =
     config.emailIntel ||
+    config.tlsAndMailAudit ||
     config.saasAndTracking ||
+    config.cloudAndCms ||
     config.documentMeta ||
+    config.officeAndExif ||
     config.reputation ||
+    config.reverseOsint ||
     config.activeSubdomains ||
     config.dpoAndPrivacy ||
-    config.githubIntel;
+    config.githubIntel ||
+    config.bankingAndLegal ||
+    config.commsAndTeam;
 
   const registries: ReconPublicRegistriesInfo =
     config.registries && !signal?.aborted
       ? await trackStep(
           'Publiczne rejestry firmowe (Biała Lista VAT, KRS, VIES)',
           hasDeepModules
-            ? 'Uruchamianie głębokiej analizy e-mail, SaaS, IOD, GitHub i subdomen...'
+            ? 'Uruchamianie rozszerzonej analizy OSINT (IBAN, poczta, chmura, dokumenty, powiązania)...'
             : 'Finalizowanie raportu rekonesansu...',
           () => inspectPublicRegistries(identifiersForRegistries, signal)
         )
@@ -3096,6 +3157,80 @@ export async function runDomainRecon(
         )
       : Promise.resolve(emptyGithubIntel());
 
+  const bankingAndLegalPromise =
+    config.bankingAndLegal && !signal?.aborted
+      ? trackStep(
+          'Rachunki IBAN, Biała Lista, BDO, e-commerce i BIP/dotacje',
+          'Sprawdzanie pozostałych źródeł OSINT...',
+          async () =>
+            inspectBankingAndLegal({
+              pages: collectedPagesForDpo,
+              registries,
+              identifiers: identifiersForRegistries,
+              companyName: entityNamesForGleif[0] || finalBusiness.meta.ogSiteName || '',
+              apexDomain,
+            })
+        )
+      : Promise.resolve(emptyBankingAndLegal());
+
+  const commsAndTeamPromise =
+    config.commsAndTeam && !signal?.aborted
+      ? trackStep(
+          'Komunikatory, rezerwacje, wsparcie i struktura zespołu',
+          'Sprawdzanie pozostałych źródeł OSINT...',
+          async () =>
+            inspectCommsAndTeam({
+              pages: collectedPagesForDpo,
+              schemaEntities: finalBusiness.schemaEntities,
+            })
+        )
+      : Promise.resolve(emptyCommsAndTeam());
+
+  const cloudAndCmsPromise =
+    config.cloudAndCms && !signal?.aborted
+      ? trackStep(
+          'Zasoby chmurowe (S3/Azure/Firebase), API i wersje CMS / JS',
+          'Sprawdzanie pozostałych źródeł OSINT...',
+          () =>
+            inspectCloudAndCms({
+              origin,
+              pages: collectedPagesForDpo,
+              generator: finalBusiness.meta.generator || '',
+              signal,
+            })
+        )
+      : Promise.resolve(emptyCloudAndCms());
+
+  const officeAndExifPromise =
+    config.officeAndExif && !signal?.aborted
+      ? trackStep(
+          'Metadane Office (DOCX/XLSX/PPTX) i zdjęć EXIF',
+          'Sprawdzanie pozostałych źródeł OSINT...',
+          () =>
+            inspectOfficeAndExif({
+              pages: collectedPagesForDpo,
+              signal,
+            })
+        )
+      : Promise.resolve(emptyOfficeAndExif());
+
+  const reverseOsintPromise =
+    config.reverseOsint && !signal?.aborted
+      ? trackStep(
+          'Powiązania domen (Reverse IP / SAN) i historia zmian Wayback',
+          'Finalizowanie raportu rekonesansu...',
+          () =>
+            inspectReverseOsint({
+              apexDomain,
+              hostname,
+              primaryIp,
+              tlsInfo,
+              wayback,
+              signal,
+            })
+        )
+      : Promise.resolve(emptyReverseOsint(primaryIp));
+
   const [
     emailIntel,
     saasAndTracking,
@@ -3104,6 +3239,11 @@ export async function runDomainRecon(
     activeSubdomains,
     dpoAndPrivacy,
     githubIntel,
+    bankingAndLegal,
+    commsAndTeam,
+    cloudAndCms,
+    officeAndExif,
+    reverseOsint,
   ] = await Promise.all([
     emailIntelPromise,
     saasAndTrackingPromise,
@@ -3112,7 +3252,34 @@ export async function runDomainRecon(
     activeSubdomainsPromise,
     dpoAndPrivacyPromise,
     githubIntelPromise,
+    bankingAndLegalPromise,
+    commsAndTeamPromise,
+    cloudAndCmsPromise,
+    officeAndExifPromise,
+    reverseOsintPromise,
   ]);
+
+  const altSvcHeader = capture?.headers.get('alt-svc') || '';
+  const tlsAndMailAudit =
+    config.tlsAndMailAudit && !signal?.aborted
+      ? await trackStep(
+          'Audyt dostarczalności poczty (A–F, BIMI SVG) i protokołów TLS / HSTS Preload',
+          'Finalizowanie raportu rekonesansu...',
+          () =>
+            inspectTlsAndMailAudit({
+              hostname,
+              apexDomain,
+              primaryIp,
+              port: tlsPort,
+              altSvcHeader,
+              dnsInfo,
+              emailIntel,
+              saasAndTracking,
+              ecosystem,
+              signal,
+            })
+        )
+      : emptyTlsAndMailAudit();
 
   diagnostics.cookiesStored = cookieJar?.size ?? 0;
 
@@ -3158,6 +3325,12 @@ export async function runDomainRecon(
     activeSubdomains,
     dpoAndPrivacy,
     githubIntel,
+    bankingAndLegal,
+    commsAndTeam,
+    tlsAndMailAudit,
+    cloudAndCms,
+    officeAndExif,
+    reverseOsint,
     pagesScanned,
     pendingUrls: getPendingUrlsSnapshot(queueMap),
     skippedAlreadyScanned,
@@ -3214,12 +3387,39 @@ export async function runManualRecon(
       : emptyRegistries();
 
   const manualEmails = extractEmailsFromHtml(html);
-  const dpoAndPrivacy = inspectDpoAndPrivacy([{ url: baseUrl, html }], manualEmails);
+  const manualPages = [{ url: baseUrl, html }];
+  const dpoAndPrivacy = inspectDpoAndPrivacy(manualPages, manualEmails);
+  const bankingAndLegal = inspectBankingAndLegal({
+    pages: manualPages,
+    registries,
+    identifiers: business.identifiers,
+    companyName: business.meta.ogSiteName || label,
+    apexDomain,
+  });
+  const commsAndTeam = inspectCommsAndTeam({
+    pages: manualPages,
+    schemaEntities: business.schemaEntities,
+  });
+  const hasBankingSignals =
+    bankingAndLegal.bankAccounts.length > 0 ||
+    bankingAndLegal.bdoNumbers.length > 0 ||
+    bankingAndLegal.paymentGateways.length > 0 ||
+    bankingAndLegal.shippingProviders.length > 0 ||
+    bankingAndLegal.courtMentions.length > 0 ||
+    bankingAndLegal.shareCapital.length > 0 ||
+    bankingAndLegal.bipAndGrants.bipUrls.length > 0 ||
+    bankingAndLegal.bipAndGrants.grantMentions.length > 0;
+  const hasCommsSignals =
+    commsAndTeam.messengers.length > 0 ||
+    commsAndTeam.bookingAndSupport.length > 0 ||
+    commsAndTeam.teamMembers.length > 0;
 
   const enabledModules: ReconConfig = {
     screenshot: false,
     business: true,
     registries: checkRegistries,
+    bankingAndLegal: hasBankingSignals,
+    commsAndTeam: hasCommsSignals,
     dpoAndPrivacy: dpoAndPrivacy.found,
     githubIntel: false,
     publicFiles: false,
@@ -3233,9 +3433,13 @@ export async function runManualRecon(
     wayback: false,
     ecosystem: false,
     emailIntel: false,
+    tlsAndMailAudit: false,
     saasAndTracking: false,
+    cloudAndCms: false,
     documentMeta: false,
+    officeAndExif: false,
     reputation: false,
+    reverseOsint: false,
   };
 
   return {
@@ -3265,6 +3469,12 @@ export async function runManualRecon(
     activeSubdomains: emptyActiveSubdomains(),
     dpoAndPrivacy,
     githubIntel: emptyGithubIntel(),
+    bankingAndLegal,
+    commsAndTeam,
+    tlsAndMailAudit: emptyTlsAndMailAudit(),
+    cloudAndCms: emptyCloudAndCms(),
+    officeAndExif: emptyOfficeAndExif(),
+    reverseOsint: emptyReverseOsint(''),
     pagesScanned: [
       {
         url: baseUrl,

@@ -658,3 +658,106 @@ export function isSameSiteHostname(baseUrl: URL, candidateUrl: URL): boolean {
   const normalize = (h: string) => h.toLowerCase().replace(/^www\./, '');
   return normalize(baseUrl.hostname) === normalize(candidateUrl.hostname);
 }
+
+export interface SafeBoundedFetchResult {
+  status: number;
+  finalUrl: string;
+  contentType: string;
+  buffer: Buffer;
+}
+
+export async function safeBoundedFetch(
+  rawUrl: string,
+  options: { timeoutMs?: number; maxBytes?: number; signal?: AbortSignal } = {}
+): Promise<SafeBoundedFetchResult> {
+  const timeoutMs = Math.min(15_000, Math.max(1_000, options.timeoutMs ?? 6_000));
+  const maxBytes = Math.min(4 * 1024 * 1024, Math.max(1_024, options.maxBytes ?? 128_000));
+  let currentUrl = new URL(rawUrl);
+  if (currentUrl.protocol !== 'http:' && currentUrl.protocol !== 'https:') {
+    throw new SafeFetchError('Obsługiwane są wyłącznie protokoły HTTP/HTTPS.', 400);
+  }
+
+  for (let hop = 0; hop <= 4; hop++) {
+    await assertPublicHost(currentUrl);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const onExternalAbort = () => controller.abort();
+    options.signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+    try {
+      const response = await fetch(currentUrl.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': DEFAULT_FALLBACK_UA,
+          Accept: '*/*',
+        },
+      });
+
+      if (
+        response.status >= 300 &&
+        response.status < 400 &&
+        response.headers.get('location')
+      ) {
+        const nextUrl = new URL(response.headers.get('location')!, currentUrl);
+        if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') {
+          throw new SafeFetchError('Nieobsługiwany protokół przekierowania.', 400);
+        }
+        try {
+          await response.body?.cancel();
+        } catch {
+          // ignore
+        }
+        currentUrl = nextUrl;
+        continue;
+      }
+
+      const contentType = response.headers.get('content-type') || '';
+      const chunks: Buffer[] = [];
+      let total = 0;
+
+      if (response.body) {
+        const reader = response.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          const remaining = maxBytes - total;
+          if (remaining <= 0) {
+            try {
+              await reader.cancel();
+            } catch {
+              // ignore
+            }
+            break;
+          }
+          const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+          chunks.push(Buffer.from(slice));
+          total += slice.byteLength;
+          if (total >= maxBytes) {
+            try {
+              await reader.cancel();
+            } catch {
+              // ignore
+            }
+            break;
+          }
+        }
+      }
+
+      return {
+        status: response.status,
+        finalUrl: currentUrl.toString(),
+        contentType,
+        buffer: Buffer.concat(chunks),
+      };
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', onExternalAbort);
+    }
+  }
+
+  throw new SafeFetchError('Zbyt wiele przekierowań HTTP.', 502);
+}
+

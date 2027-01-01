@@ -222,6 +222,54 @@ export const RECON_MODULE_HELP: Record<keyof ReconConfig, OptionHelpEntry> = {
       'Sprawdza pliki /.well-known/apple-app-site-association (identyfikatory aplikacji iOS) oraz /.well-known/assetlinks.json (pakiety Android), kataloguje zewnętrzne domeny trzecie ładowane w kodzie HTML (CDN, analityka, czaty, płatności) oraz rekord DNS BIMI (Brand Indicators for Message Identification).',
     tip: 'Ujawnia ekosystem technologiczny marki poza samą stroną WWW — w tym oficjalne aplikacje mobilne i zintegrowane bramki płatności.',
   },
+  bankingAndLegal: {
+    title: 'Rachunki IBAN, BDO, regulaminy, e-commerce i BIP/dotacje',
+    description:
+      'Wydobywa ze strony i regulaminów numery rachunków bankowych (NRB/IBAN) wraz z rozpoznaniem banku i krzyżową weryfikacją na Białej Liście VAT, numery BDO, zapisy o kapitale zakładowym, sądzie rejestrowym, bramki płatnicze, kurierów oraz linki BIP i dotacji UE.',
+    details:
+      'Sprawdza poprawność sumy kontrolnej MOD-97 każdego wykrytego numeru konta, identyfikuje polski bank po kodzie rozliczeniowym i oznacza, czy rachunek pokrywa się z oficjalną Białą Listą VAT MF. Rozpoznaje także ekosystem sklepowy (Przelewy24, PayU, Stripe, Tpay, Blik, InPost, DPD, DHL) oraz ślady zamówień publicznych (e-Zamówienia, Baza Konkurencyjności, BIP).',
+    tip: 'Niezastąpione przy weryfikacji kontrahentów i sklepów internetowych przed dokonaniem przelewu lub współpracy B2B.',
+  },
+  commsAndTeam: {
+    title: 'Komunikatory, rezerwacje, wsparcie i struktura zespołu',
+    description:
+      'Odnajduje kanały szybkiego kontaktu (WhatsApp, Telegram, Signal, Discord, Messenger, Teams), systemy rezerwacji i helpdeski (Calendly, Booksy, Zendesk, Intercom, LiveChat) oraz buduje tabelę kluczowych osób ze strony.',
+    details:
+      'Analizuje linki komunikatorów, widżety obsługi klienta oraz dane o członkach zespołu / zarządu ze stron kontaktowych, podstron „O nas / Zespół” i danych strukturalnych Schema.org Person (imię, stanowisko, e-mail, telefon, LinkedIn). Adresy fizyczne zyskują gotowe linki do Google Maps i OpenStreetMap.',
+    tip: 'Pozwala szybko dotrzeć do właściwych kanałów komunikacji i zmapować strukturę organizacyjną firmy.',
+  },
+  tlsAndMailAudit: {
+    title: 'Audyt dostarczalności poczty (A–F, BIMI SVG) i protokołów TLS / HSTS Preload',
+    description:
+      'Wystawia zbiorczą ocenę konfiguracji poczty (od A+ do F) na podstawie SPF (z limitem 10 zapytań RFC 7208), DMARC, DKIM, MTA-STS, TLS-RPT i BIMI SVG oraz audytuje wersje TLS (1.0–1.3), siłę klucza, HTTP/2, HTTP/3 i listę HSTS Preload.',
+    details:
+      'Sprawdza, czy serwer przypadkiem nie akceptuje przestarzałych protokołów TLS 1.0/1.1, weryfikuje status domeny w publicznej bazie HSTS Preload, pobiera certyfikatowy łańcuch oraz plik logo BIMI SVG i przygotowuje gotowe, konkretne zalecenia naprawcze po polsku.',
+    tip: 'Świetna diagnoza przed uruchomieniem kampanii mailingowych lub podczas audytu higieny bezpieczeństwa domeny.',
+  },
+  cloudAndCms: {
+    title: 'Zasoby chmurowe, otwarte API, wersje CMS (WordPress) i bibliotek JS',
+    description:
+      'Wykrywa zasoby chmurowe (AWS S3, Azure Blob, GCS, Firebase, Supabase), publiczne punkty końcowe (GraphQL, Swagger/OpenAPI, .js.map, nostr.json, atproto-did) oraz wersje CMS, wtyczek i bibliotek JS.',
+    details:
+      'Dla stron WordPress odczytuje aktywne motywy, wtyczki (/wp-content/plugins/...) i metadane /wp-json/. Dla bibliotek front-endowych (jQuery, Bootstrap, React, Vue, Angular) sprawdza wykryte wersje i sygnalizuje potencjalnie przestarzałe wydania wymagające aktualizacji.',
+    tip: 'Ułatwia szybki audyt powierzchni technologicznej i wykrycie nieużywanych lub nieaktualnych komponentów.',
+  },
+  officeAndExif: {
+    title: 'Metadane dokumentów Office (DOCX, XLSX, PPTX) i zdjęć EXIF',
+    description:
+      'Analizuje publiczne pliki pakietu Office linkowane na stronie (autor, ostatnio modyfikujący, firma, program, daty) oraz nagłówki EXIF zdjęć JPG (aparat, oprogramowanie, ewentualne współrzędne GPS).',
+    details:
+      'Pobiera bezpiecznie ograniczone fragmenty publicznych dokumentów .docx/.xlsx/.pptx (odczyt docProps/core.xml bez makr) oraz nagłówki zdjęć JPEG, ostrzegając, jeśli na stronie opublikowano fotografie zawierające nieusunięte dane lokalizacyjne GPS.',
+    tip: 'Często ujawnia wewnętrzne loginy pracowników, nazwy firm-wykonawców oraz przypadkowe wycieki metadanych.',
+  },
+  reverseOsint: {
+    title: 'Powiązania międzydomenowe (Reverse IP, SAN) i historia zmian Wayback',
+    description:
+      'Identyfikuje sąsiednie domeny współdzielące certyfikat SSL (SAN) lub ten sam adres IP (Reverse IP), analizuje ewolucję strony na przestrzeni lat w Wayback Machine oraz wykrywa wspólne identyfikatory w Twojej lokalnej historii.',
+    details:
+      'Porównuje archiwalne migawki witryny pod kątem zmian tytułów, CMS-a, numerów telefonów i NIP-ów. Dodatkowo automatycznie krzyżuje zbadane domeny zapisane lokalnie w przeglądarce, wykrywając wspólne kody GTM/GA4/Pixel, adresy IP, NIP-y oraz identyczny hash Favicon.',
+    tip: 'Idealny moduł do odkrywania sieci powiązanych serwisów i marek należących do tego samego właściciela.',
+  },
 };
 
 export interface CrawlerOptionHelpItem {

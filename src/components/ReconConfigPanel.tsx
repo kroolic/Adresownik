@@ -25,6 +25,16 @@ export const RECON_OPTION_SPECS: ReconOptionSpec[] = [
     description: 'Biała Lista VAT (NIP/REGON), KRS Open API, automatyczny EU VIES (PL+NIP) oraz linki CEIDG/REGON',
   },
   {
+    key: 'bankingAndLegal',
+    label: 'Rachunki IBAN, BDO, regulaminy, e-commerce i BIP',
+    description: 'Numery kont bankowych + weryfikacja na Białej Liście VAT, BDO, kapitał, bramki płatności, kurierzy i BIP/dotacje',
+  },
+  {
+    key: 'commsAndTeam',
+    label: 'Komunikatory, rezerwacje, wsparcie i zespół',
+    description: 'WhatsApp, Telegram, Discord, Calendly, Booksy, Zendesk/LiveChat oraz tabela osób i stanowisk',
+  },
+  {
     key: 'dpoAndPrivacy',
     label: 'Inspektor Ochrony Danych (IOD / DPO) i RODO',
     description: 'Wykrywanie IOD, adresów iod@/rodo@, telefonów i administratora danych z polityk prywatności',
@@ -40,9 +50,19 @@ export const RECON_OPTION_SPECS: ReconOptionSpec[] = [
     description: 'Wzorzec adresacji firmy, obce domeny e-mail, profile Gravatar, klucze OpenPGP, selektory DKIM, MTA-STS i TLS-RPT',
   },
   {
+    key: 'tlsAndMailAudit',
+    label: 'Audyt poczty (ocena A–F, BIMI SVG) i TLS / HSTS Preload',
+    description: 'Ocena dostarczalności poczty, limit 10 lookupów SPF, logo BIMI, wersje TLS 1.0–1.3, HTTP/2/3 i HSTS Preload',
+  },
+  {
     key: 'saasAndTracking',
     label: 'Ekosystem SaaS (SPF/TXT), ID śledzące, SSO i Favicon',
     description: 'Rozwinięcie SPF i tokenów TXT na narzędzia SaaS, ID GTM/GA4/Pixel/AdSense, OpenID SSO, llms.txt i hash favicon',
+  },
+  {
+    key: 'cloudAndCms',
+    label: 'Chmura (S3/Azure/Firebase), API i wersje CMS / JS',
+    description: 'Wykrywanie bucketów chmurowych, GraphQL/Swagger/.js.map, wtyczek WordPress oraz przestarzałych bibliotek JS',
   },
   {
     key: 'documentMeta',
@@ -50,9 +70,19 @@ export const RECON_OPTION_SPECS: ReconOptionSpec[] = [
     description: 'Autor, program i daty utworzenia publicznych plików PDF linkowanych na stronie (regulaminy, cenniki)',
   },
   {
+    key: 'officeAndExif',
+    label: 'Metadane Office (DOCX/XLSX/PPTX) i zdjęć EXIF',
+    description: 'Autor, firma i historia edycji plików Office oraz aparat, oprogramowanie i współrzędne GPS ze zdjęć JPG',
+  },
+  {
     key: 'reputation',
     label: 'Reputacja DNSBL i rejestr GLEIF (LEI)',
     description: 'Sprawdzenie IP i domeny na publicznych listach blokad (Spamhaus/SORBS/SURBL) oraz kod prawny LEI w GLEIF',
+  },
+  {
+    key: 'reverseOsint',
+    label: 'Powiązania domen (Reverse IP / SAN) i historia Wayback',
+    description: 'Wspólne domeny na IP/SSL, analiza zmian na historycznych migawkach Wayback oraz pivoty lokalnej historii',
   },
   {
     key: 'publicFiles',

@@ -202,6 +202,40 @@ export function OsintGraph({ result, matchedContacts = [] }: OsintGraphProps) {
         'CT'
       );
     }
+    for (const shared of (result.reverseOsint?.sanSharedDomains || []).slice(0, 3)) {
+      addNode(
+        {
+          id: `san-shared:${shared}`,
+          label: shared,
+          shortLabel: truncateLabel(shared, 20),
+          category: 'subdomain',
+          subtitle: 'Inna domena na wspólnym certyfikacie TLS (SAN)',
+          radius: 11,
+          details: [
+            { label: 'Domena', value: shared },
+            { label: 'Powiązanie', value: 'Wspólny certyfikat SSL/TLS (SAN)' },
+          ],
+        },
+        'SAN'
+      );
+    }
+    for (const rev of (result.reverseOsint?.reverseIp.domains || []).slice(0, 3)) {
+      addNode(
+        {
+          id: `revip:${rev}`,
+          label: rev,
+          shortLabel: truncateLabel(rev, 20),
+          category: 'subdomain',
+          subtitle: 'Sąsiednia domena na tym samym IP (Reverse IP)',
+          radius: 10,
+          details: [
+            { label: 'Domena', value: rev },
+            { label: 'Wspólny IP', value: result.reverseOsint?.reverseIp.ip || result.network.primaryIp || '—' },
+          ],
+        },
+        'RevIP'
+      );
+    }
 
     // 3. Infrastructure (IP, ASN, MX mail provider, NS)
     if (result.network.primaryIp) {
@@ -277,6 +311,25 @@ export function OsintGraph({ result, matchedContacts = [] }: OsintGraphProps) {
           details: [{ label: 'Serwery NS', value: result.dns.ns.join(', ') }],
         },
         'NS'
+      );
+    }
+    for (const cloud of (result.cloudAndCms?.cloudResources || []).slice(0, 3)) {
+      addNode(
+        {
+          id: `cloud:${cloud.provider}:${cloud.resource}`,
+          label: `${cloud.provider}: ${cloud.resource}`,
+          shortLabel: truncateLabel(cloud.resource, 19),
+          category: 'infra',
+          subtitle: `Zasób chmurowy (${cloud.provider})`,
+          radius: 12,
+          url: cloud.url,
+          details: [
+            { label: 'Dostawca', value: cloud.provider },
+            { label: 'Zasób / Bucket', value: cloud.resource },
+            { label: 'URL', value: cloud.url },
+          ],
+        },
+        'Cloud'
       );
     }
 
@@ -423,6 +476,29 @@ export function OsintGraph({ result, matchedContacts = [] }: OsintGraphProps) {
         'LEI'
       );
     }
+    for (const acc of (result.bankingAndLegal?.bankAccounts || []).slice(0, 2)) {
+      addNode(
+        {
+          id: `iban:${acc.compact}`,
+          label: `${acc.bankName || 'Konto IBAN'} (${acc.compact.slice(-6)})`,
+          shortLabel: truncateLabel(acc.bankName || `IBAN …${acc.compact.slice(-6)}`, 20),
+          category: 'entity',
+          subtitle: acc.matchedWhiteList
+            ? 'Rachunek bankowy (zweryfikowany na Białej Liście VAT)'
+            : acc.validChecksum
+              ? 'Rachunek bankowy (poprawna suma MOD-97)'
+              : 'Rachunek bankowy (błędna suma kontrolna)',
+          radius: 13,
+          alert: !acc.validChecksum,
+          details: [
+            { label: 'IBAN', value: acc.formatted },
+            { label: 'Bank', value: acc.bankName || '—' },
+            { label: 'Biała Lista VAT', value: acc.matchedWhiteList ? 'TAK' : 'Nie potwierdzono' },
+          ],
+        },
+        'IBAN'
+      );
+    }
 
     // 6. Contacts (from matched Scanner contacts + Recon discovered emails)
     const emailEntries: Array<{
@@ -471,6 +547,44 @@ export function OsintGraph({ result, matchedContacts = [] }: OsintGraphProps) {
           ],
         },
         'E-mail'
+      );
+    }
+    for (const msg of (result.commsAndTeam?.messengers || []).slice(0, 3)) {
+      addNode(
+        {
+          id: `msg:${msg.platform}:${msg.handle}`,
+          label: `${msg.platform}: ${msg.handle}`,
+          shortLabel: truncateLabel(`${msg.platform}`, 18),
+          category: 'contact',
+          subtitle: `Komunikator (${msg.platform})`,
+          radius: 11,
+          url: msg.url,
+          details: [
+            { label: 'Platforma', value: msg.platform },
+            { label: 'Identyfikator', value: msg.handle },
+            { label: 'Link', value: msg.url },
+          ],
+        },
+        'Kanał'
+      );
+    }
+    for (const sys of (result.commsAndTeam?.bookingAndSupport || []).slice(0, 2)) {
+      addNode(
+        {
+          id: `sup:${sys.name}`,
+          label: `${sys.name} (${sys.category})`,
+          shortLabel: truncateLabel(sys.name, 18),
+          category: 'contact',
+          subtitle: `System obsługi: ${sys.category}`,
+          radius: 11,
+          url: sys.url,
+          details: [
+            { label: 'System', value: sys.name },
+            { label: 'Kategoria', value: sys.category },
+            ...(sys.url ? [{ label: 'URL', value: sys.url }] : []),
+          ],
+        },
+        'Obsługa'
       );
     }
 

@@ -293,6 +293,16 @@ export function updateRecordContacts(
 // Recon History & Resumable Crawl State
 // ---------------------------------------------------------------------------
 
+function stripSnapshotForArchive(res: DomainReconResult): DomainReconResult {
+  return {
+    ...res,
+    thumbnail: undefined,
+    pendingUrls: [],
+    pagesScanned: res.pagesScanned?.slice(0, 40),
+    publicFiles: res.publicFiles.map((f) => ({ ...f, content: '' })),
+  };
+}
+
 function compactReconForStorage(record: SavedReconRecord): SavedReconRecord {
   const thumb = record.result.thumbnail;
   const compactThumb =
@@ -316,6 +326,9 @@ function compactReconForStorage(record: SavedReconRecord): SavedReconRecord {
         content: f.content.length > 12_000 ? f.content.slice(0, 12_000) : f.content,
       })),
     },
+    previousSnapshots: record.previousSnapshots
+      ? record.previousSnapshots.slice(0, 4).map(stripSnapshotForArchive)
+      : undefined,
   };
 }
 
@@ -479,12 +492,18 @@ export function mergeDomainReconResults(
     screenshot: prevMod.screenshot || incMod.screenshot,
     business: prevMod.business || incMod.business,
     registries: prevMod.registries || incMod.registries,
+    bankingAndLegal: Boolean(prevMod.bankingAndLegal || incMod.bankingAndLegal),
+    commsAndTeam: Boolean(prevMod.commsAndTeam || incMod.commsAndTeam),
     dpoAndPrivacy: Boolean(prevMod.dpoAndPrivacy || incMod.dpoAndPrivacy),
     githubIntel: Boolean(prevMod.githubIntel || incMod.githubIntel),
     emailIntel: prevMod.emailIntel || incMod.emailIntel,
+    tlsAndMailAudit: Boolean(prevMod.tlsAndMailAudit || incMod.tlsAndMailAudit),
     saasAndTracking: prevMod.saasAndTracking || incMod.saasAndTracking,
+    cloudAndCms: Boolean(prevMod.cloudAndCms || incMod.cloudAndCms),
     documentMeta: prevMod.documentMeta || incMod.documentMeta,
+    officeAndExif: Boolean(prevMod.officeAndExif || incMod.officeAndExif),
     reputation: prevMod.reputation || incMod.reputation,
+    reverseOsint: Boolean(prevMod.reverseOsint || incMod.reverseOsint),
     publicFiles: prevMod.publicFiles || incMod.publicFiles,
     httpAndTech: prevMod.httpAndTech || incMod.httpAndTech,
     dns: prevMod.dns || incMod.dns,
@@ -586,6 +605,30 @@ export function mergeDomainReconResults(
       incMod.githubIntel && incoming.githubIntel
         ? incoming.githubIntel
         : previous.githubIntel || incoming.githubIntel,
+    bankingAndLegal:
+      incMod.bankingAndLegal && incoming.bankingAndLegal
+        ? incoming.bankingAndLegal
+        : previous.bankingAndLegal || incoming.bankingAndLegal,
+    commsAndTeam:
+      incMod.commsAndTeam && incoming.commsAndTeam
+        ? incoming.commsAndTeam
+        : previous.commsAndTeam || incoming.commsAndTeam,
+    tlsAndMailAudit:
+      incMod.tlsAndMailAudit && incoming.tlsAndMailAudit
+        ? incoming.tlsAndMailAudit
+        : previous.tlsAndMailAudit || incoming.tlsAndMailAudit,
+    cloudAndCms:
+      incMod.cloudAndCms && incoming.cloudAndCms
+        ? incoming.cloudAndCms
+        : previous.cloudAndCms || incoming.cloudAndCms,
+    officeAndExif:
+      incMod.officeAndExif && incoming.officeAndExif
+        ? incoming.officeAndExif
+        : previous.officeAndExif || incoming.officeAndExif,
+    reverseOsint:
+      incMod.reverseOsint && incoming.reverseOsint
+        ? incoming.reverseOsint
+        : previous.reverseOsint || incoming.reverseOsint,
     registries: {
       checked: previous.registries.checked || incoming.registries.checked,
       vatList: Array.from(vatMap.values()),
@@ -602,15 +645,35 @@ export function mergeDomainReconResults(
   };
 }
 
+function buildArchivedSnapshots(
+  existing: SavedReconRecord | undefined,
+  nextResult: DomainReconResult
+): DomainReconResult[] | undefined {
+  if (!existing) return undefined;
+  const prevList = existing.previousSnapshots || [];
+  if (existing.result.scannedAt === nextResult.scannedAt) {
+    return prevList.length > 0 ? prevList : undefined;
+  }
+  const archived = [
+    stripSnapshotForArchive(existing.result),
+    ...prevList.filter((s) => s.scannedAt !== existing.result.scannedAt),
+  ].slice(0, 4);
+  return archived;
+}
+
 export function upsertReconRecord(
   current: SavedReconRecord[],
   result: DomainReconResult,
   replaceRecordId?: string | null
 ): { records: SavedReconRecord[]; active: SavedReconRecord } {
   if (replaceRecordId) {
-    const exists = current.some((rec) => rec.id === replaceRecordId);
-    if (exists) {
-      const updated: SavedReconRecord = { id: replaceRecordId, result };
+    const existing = current.find((rec) => rec.id === replaceRecordId);
+    if (existing) {
+      const updated: SavedReconRecord = {
+        id: replaceRecordId,
+        result,
+        previousSnapshots: buildArchivedSnapshots(existing, result),
+      };
       const rest = current.filter((rec) => rec.id !== replaceRecordId);
       const next = [updated, ...rest].slice(0, MAX_RECON_HISTORY_ITEMS);
       saveReconHistory(next);
@@ -625,7 +688,11 @@ export function upsertReconRecord(
       domainKey
   );
   const id = existingByDomain?.id || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const created: SavedReconRecord = { id, result };
+  const created: SavedReconRecord = {
+    id,
+    result,
+    previousSnapshots: buildArchivedSnapshots(existingByDomain, result),
+  };
   const rest = current.filter((rec) => rec.id !== id);
   const next = [created, ...rest].slice(0, MAX_RECON_HISTORY_ITEMS);
   saveReconHistory(next);

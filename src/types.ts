@@ -186,6 +186,8 @@ export interface ReconSchemaEntity {
   name: string;
   description?: string;
   url?: string;
+  email?: string;
+  telephone?: string;
 }
 
 export interface ReconBusinessInfo {
@@ -354,6 +356,7 @@ export interface ReconVatRegistryEntry {
   address: string;
   registrationDate: string;
   accountNumbersCount: number;
+  accountNumbers?: string[];
   hasVirtualAccounts: boolean;
   representatives?: string[];
   querySource?: 'NIP' | 'REGON';
@@ -635,16 +638,210 @@ export interface ReconGithubIntelInfo {
   note?: string;
 }
 
+export interface ReconBankAccountEntry {
+  formatted: string;
+  compact: string;
+  country: string;
+  validChecksum: boolean;
+  bankName: string;
+  sourceUrl: string;
+  matchedWhiteList: boolean;
+  matchedNip?: string;
+}
+
+export interface ReconLegalAndBankingInfo {
+  bankAccounts: ReconBankAccountEntry[];
+  bdoNumbers: string[];
+  courtMentions: string[];
+  shareCapital: string[];
+  licenseMentions: string[];
+  paymentGateways: Array<{ name: string; evidence: string }>;
+  shippingProviders: Array<{ name: string; evidence: string }>;
+  bipAndGrants: {
+    bipUrls: string[];
+    procurementLinks: Array<{ platform: string; url: string }>;
+    grantMentions: string[];
+    lookupLinks: Array<{ label: string; url: string }>;
+  };
+  legalPagesAnalyzed: string[];
+  note?: string;
+}
+
+export interface ReconCommsAndTeamInfo {
+  messengers: Array<{
+    platform: string;
+    handle: string;
+    url: string;
+    sourceUrl: string;
+  }>;
+  bookingAndSupport: Array<{
+    name: string;
+    category: 'Rezerwacje' | 'Wsparcie / Helpdesk' | 'Live Chat';
+    url: string;
+    evidence: string;
+  }>;
+  teamMembers: Array<{
+    name: string;
+    role: string;
+    email: string;
+    phone: string;
+    linkedinUrl: string;
+    sourceUrl: string;
+  }>;
+  note?: string;
+}
+
+export interface ReconTlsAndMailAuditInfo {
+  mailDeliverability: {
+    grade: 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
+    score: number;
+    spfPresent: boolean;
+    spfLookupCount: number;
+    spfExceedsLimit: boolean;
+    spfAllMechanism: string;
+    dmarcPolicy: string;
+    dmarcHasRua: boolean;
+    dkimCount: number;
+    mtaStsMode: string;
+    tlsRptPresent: boolean;
+    bimiSvg: {
+      found: boolean;
+      logoUrl: string;
+      authorityUrl: string;
+      svgValid: boolean;
+      contentType: string;
+      sizeBytes: number;
+      hasVmc: boolean;
+    };
+    recommendations: Array<{
+      severity: 'ok' | 'warn' | 'critical';
+      title: string;
+      detail: string;
+    }>;
+  };
+  tlsAudit: {
+    supportedProtocols: Array<{
+      version: string;
+      supported: boolean;
+      deprecated: boolean;
+    }>;
+    keyType: string;
+    signatureAlgorithm: string;
+    chainLength: number;
+    http2Supported: boolean;
+    http3Advertised: boolean;
+    altSvcHeader: string;
+    hstsPreload: {
+      checked: boolean;
+      status: string;
+      errors: string[];
+    };
+  };
+  note?: string;
+}
+
+export interface ReconCloudAndCmsInfo {
+  cloudResources: Array<{
+    provider: string;
+    resource: string;
+    url: string;
+    sourceUrl: string;
+  }>;
+  exposedEndpoints: Array<{
+    label: string;
+    category: 'API / Specyfikacja' | 'Well-Known' | 'Source Map' | 'CMS API';
+    url: string;
+    status: number | null;
+    detail: string;
+  }>;
+  cmsProfile: {
+    cmsName: string;
+    cmsVersion: string;
+    themes: string[];
+    plugins: Array<{ slug: string; version: string }>;
+  };
+  jsLibraries: Array<{
+    name: string;
+    version: string;
+    sourceUrl: string;
+    outdatedWarning?: string;
+  }>;
+  note?: string;
+}
+
+export interface ReconOfficeDocEntry {
+  url: string;
+  fileName: string;
+  format: 'DOCX' | 'XLSX' | 'PPTX';
+  fileSizeBytes: number;
+  title: string;
+  creator: string;
+  lastModifiedBy: string;
+  company: string;
+  application: string;
+  created: string;
+  modified: string;
+}
+
+export interface ReconExifImageEntry {
+  url: string;
+  fileName: string;
+  make: string;
+  model: string;
+  software: string;
+  dateTimeOriginal: string;
+  hasGps: boolean;
+  gpsLat?: number;
+  gpsLon?: number;
+}
+
+export interface ReconOfficeAndExifInfo {
+  officeUrlsFound: number;
+  officeDocs: ReconOfficeDocEntry[];
+  imagesChecked: number;
+  exifImages: ReconExifImageEntry[];
+  note?: string;
+}
+
+export interface ReconWaybackSnapshotDiff {
+  timestamp: string;
+  dateFormatted: string;
+  archiveUrl: string;
+  title: string;
+  cmsHint: string;
+  phones: string[];
+  nips: string[];
+}
+
+export interface ReconReverseOsintInfo {
+  sanSharedDomains: string[];
+  reverseIp: {
+    ip: string;
+    domains: string[];
+    totalCount: number;
+    source: string;
+    note?: string;
+  };
+  waybackTimeline: ReconWaybackSnapshotDiff[];
+  note?: string;
+}
+
 export interface ReconConfig {
   screenshot: boolean;
   business: boolean;
   registries: boolean;
+  bankingAndLegal: boolean;
+  commsAndTeam: boolean;
   dpoAndPrivacy: boolean;
   githubIntel: boolean;
   emailIntel: boolean;
+  tlsAndMailAudit: boolean;
   saasAndTracking: boolean;
+  cloudAndCms: boolean;
   documentMeta: boolean;
+  officeAndExif: boolean;
   reputation: boolean;
+  reverseOsint: boolean;
   publicFiles: boolean;
   httpAndTech: boolean;
   dns: boolean;
@@ -661,12 +858,18 @@ export const DEFAULT_RECON_CONFIG: ReconConfig = {
   screenshot: true,
   business: true,
   registries: true,
+  bankingAndLegal: true,
+  commsAndTeam: true,
   dpoAndPrivacy: true,
   githubIntel: true,
   emailIntel: true,
+  tlsAndMailAudit: true,
   saasAndTracking: true,
+  cloudAndCms: true,
   documentMeta: true,
+  officeAndExif: true,
   reputation: true,
+  reverseOsint: true,
   publicFiles: true,
   httpAndTech: true,
   dns: true,
@@ -729,6 +932,12 @@ export interface DomainReconResult {
   activeSubdomains?: ReconActiveSubdomainsInfo;
   dpoAndPrivacy?: ReconDpoPrivacyInfo;
   githubIntel?: ReconGithubIntelInfo;
+  bankingAndLegal?: ReconLegalAndBankingInfo;
+  commsAndTeam?: ReconCommsAndTeamInfo;
+  tlsAndMailAudit?: ReconTlsAndMailAuditInfo;
+  cloudAndCms?: ReconCloudAndCmsInfo;
+  officeAndExif?: ReconOfficeAndExifInfo;
+  reverseOsint?: ReconReverseOsintInfo;
   pagesScanned?: ScannedPageInfo[];
   pendingUrls?: string[];
   skippedAlreadyScanned?: number;
@@ -740,6 +949,7 @@ export interface DomainReconResult {
 export interface SavedReconRecord {
   id: string;
   result: DomainReconResult;
+  previousSnapshots?: DomainReconResult[];
 }
 
 

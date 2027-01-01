@@ -677,6 +677,12 @@ function parseVatSubject(
     registrationDate:
       typeof subject.registrationLegalDate === 'string' ? subject.registrationLegalDate : '',
     accountNumbersCount: accounts.length,
+    accountNumbers:
+      accounts.length > 0
+        ? accounts
+            .filter((a): a is string => typeof a === 'string' && a.trim().length > 0)
+            .slice(0, 20)
+        : undefined,
     hasVirtualAccounts: Boolean(subject.hasVirtualAccounts),
     representatives: representatives.length > 0 ? representatives : undefined,
     querySource,

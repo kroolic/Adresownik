@@ -277,6 +277,20 @@ export default function App() {
     return Array.from(byEmail.values());
   }, [reconResult, currentResult, history]);
 
+  const activeReconPreviousSnapshots = useMemo<DomainReconResult[]>(() => {
+    if (!reconResult) return [];
+    const targetKey = normalizeDomainKey(
+      reconResult.finalUrl || reconResult.targetUrl || reconResult.hostname
+    );
+    if (!targetKey) return [];
+    const matched = reconHistory.find(
+      (rec) =>
+        normalizeDomainKey(rec.result.finalUrl || rec.result.targetUrl || rec.result.hostname) ===
+        targetKey
+    );
+    return matched?.previousSnapshots || [];
+  }, [reconResult, reconHistory]);
+
   const commitFinalResult = (result: ExtractionResult, replaceRecordId?: string | null) => {
     setHistory((prev) => {
       const { records, active } = upsertScanRecord(prev, result, replaceRecordId);
@@ -833,6 +847,12 @@ export default function App() {
         activeSubdomains: reconConfig.activeSubdomains && !prevMods.activeSubdomains,
         dpoAndPrivacy: reconConfig.dpoAndPrivacy && !prevMods.dpoAndPrivacy,
         githubIntel: reconConfig.githubIntel && !prevMods.githubIntel,
+        bankingAndLegal: reconConfig.bankingAndLegal,
+        commsAndTeam: reconConfig.commsAndTeam,
+        tlsAndMailAudit: reconConfig.tlsAndMailAudit && !prevMods.tlsAndMailAudit,
+        cloudAndCms: reconConfig.cloudAndCms && !prevMods.cloudAndCms,
+        officeAndExif: reconConfig.officeAndExif && !prevMods.officeAndExif,
+        reverseOsint: reconConfig.reverseOsint && !prevMods.reverseOsint,
       };
       if (countEnabledReconModules(continuationConfig) > 0) {
         effectiveReconConfig = continuationConfig;
@@ -1395,6 +1415,8 @@ export default function App() {
               onFreshRescan={handleFreshReconRescan}
               onStopRecon={handleStopRecon}
               onSendToEmailScanner={handleSendToEmailScanner}
+              allReconHistory={reconHistory}
+              previousSnapshots={activeReconPreviousSnapshots}
             />
           ) : (
             <>

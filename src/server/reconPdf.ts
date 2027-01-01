@@ -1828,11 +1828,454 @@ export async function generateReconPdfBuffer(
     }
 
     // =========================================================================
-    // SECTION 14: COMBINED SCANNER E-MAIL CONTACTS (OPTIONAL)
+    // SECTION 14: BANK ACCOUNTS (IBAN/NRB), BDO, E-COMMERCE & PUBLIC PROCUREMENT
+    // =========================================================================
+    if (!mods || mods.bankingAndLegal) {
+      const bl = result.bankingAndLegal;
+      const bankAccounts = safeArr(bl?.bankAccounts, 20);
+      drawSectionHeader(
+        '14',
+        `Rachunki bankowe (IBAN), BDO, e-commerce i zamówienia (${bankAccounts.length} kont)`,
+        RECON_DESCRIPTIONS.bankingAndLegalSection
+      );
+      if (bl) {
+        if (bankAccounts.length > 0) {
+          drawSubHeading('Wykryte rachunki bankowe (walidacja MOD-97 i Biała Lista VAT)');
+          for (const acc of bankAccounts) {
+            drawKeyValue(
+              acc.bankName || `Konto ${safeStr(acc.country, 4)}`,
+              `${acc.formatted}${acc.sourceUrl ? ` · ${safeStr(acc.sourceUrl, 70)}` : ''}`,
+              {
+                mono: true,
+                badge: {
+                  text: acc.matchedWhiteList
+                    ? 'BIAŁA LISTA VAT'
+                    : acc.validChecksum
+                      ? 'MOD-97 OK'
+                      : 'BŁĘDNA SUMA',
+                  tone: acc.matchedWhiteList
+                    ? 'emerald'
+                    : acc.validChecksum
+                      ? 'neutral'
+                      : 'red',
+                },
+              }
+            );
+          }
+        }
+        const bdo = safeArr<string>(bl.bdoNumbers, 10);
+        if (bdo.length > 0) {
+          drawKeyValue('Numery rejestrowe BDO', bdo.join(', '), { mono: true });
+        }
+        const courts = safeArr<string>(bl.courtMentions, 5);
+        if (courts.length > 0) {
+          drawKeyValue('Sąd rejestrowy / Wydział KRS', courts.join(' | '));
+        }
+        const capitals = safeArr<string>(bl.shareCapital, 4);
+        if (capitals.length > 0) {
+          drawKeyValue('Kapitał zakładowy (z regulaminu)', capitals.join(' | '));
+        }
+        const licenses = safeArr<string>(bl.licenseMentions, 8);
+        if (licenses.length > 0) {
+          drawKeyValue('Licencje / Nadzór regulacyjny', licenses.join(', '));
+        }
+        const payments = safeArr(bl.paymentGateways, 15);
+        if (payments.length > 0) {
+          drawKeyValue(
+            'Bramki płatności (e-commerce)',
+            payments.map((p) => p.name).join(', ')
+          );
+        }
+        const shipping = safeArr(bl.shippingProviders, 15);
+        if (shipping.length > 0) {
+          drawKeyValue(
+            'Operatorzy dostawy / Kurierzy',
+            shipping.map((s) => s.name).join(', ')
+          );
+        }
+        const bip = safeArr<string>(bl.bipAndGrants?.bipUrls, 6);
+        if (bip.length > 0) {
+          drawKeyValue('Biuletyn Informacji Publicznej (BIP)', bip.join(', '), { mono: true });
+        }
+        const tenders = safeArr(bl.bipAndGrants?.procurementLinks, 10);
+        if (tenders.length > 0) {
+          drawKeyValue(
+            'Przetargi / Zamówienia publiczne',
+            tenders.map((t) => `${t.platform} (${safeStr(t.url, 60)})`).join(' | ')
+          );
+        }
+        const grants = safeArr<string>(bl.bipAndGrants?.grantMentions, 6);
+        if (grants.length > 0) {
+          drawKeyValue('Dotacje i fundusze UE', grants.join(' | '));
+        }
+        if (
+          bankAccounts.length === 0 &&
+          bdo.length === 0 &&
+          payments.length === 0 &&
+          shipping.length === 0 &&
+          bip.length === 0 &&
+          tenders.length === 0 &&
+          grants.length === 0
+        ) {
+          drawMutedNote(
+            bl.note ||
+              'Na sprawdzonych podstronach nie wykryto rachunków bankowych IBAN, BDO, bramek płatności ani wzmianek o dotacjach.'
+          );
+        }
+      } else {
+        drawMutedNote('Moduł rachunków bankowych, BDO i e-commerce nie zwrócił danych.');
+      }
+    }
+
+    // =========================================================================
+    // SECTION 15: MESSENGERS, BOOKING/HELPDESK & TEAM / LEADERSHIP
+    // =========================================================================
+    if (!mods || mods.commsAndTeam) {
+      const ct = result.commsAndTeam;
+      const messengers = safeArr(ct?.messengers, 20);
+      const booking = safeArr(ct?.bookingAndSupport, 20);
+      const team = safeArr(ct?.teamMembers, 30);
+      drawSectionHeader(
+        '15',
+        `Komunikatory, systemy obsługi i zespół (${messengers.length} kanałów · ${team.length} osób)`,
+        RECON_DESCRIPTIONS.commsAndTeamSection
+      );
+      if (ct && (messengers.length > 0 || booking.length > 0 || team.length > 0)) {
+        if (messengers.length > 0) {
+          drawSubHeading('Wykryte komunikatory');
+          drawBulletList(
+            messengers.map(
+              (m) => `${safeStr(m.platform, 24)}: ${safeStr(m.handle, 50)} (${safeStr(m.url, 80)})`
+            )
+          );
+        }
+        if (booking.length > 0) {
+          drawSubHeading('Systemy rezerwacji, helpdesk i live-chat');
+          drawBulletList(
+            booking.map(
+              (b) =>
+                `${safeStr(b.name, 28)} [${safeStr(b.category, 20)}]${
+                  b.url ? ` — ${safeStr(b.url, 75)}` : ''
+                }`
+            )
+          );
+        }
+        if (team.length > 0) {
+          drawSubHeading('Kluczowe osoby, zarząd i zespół ze strony');
+          drawBulletList(
+            team.map((p) => {
+              const meta = [
+                p.role && safeStr(p.role, 50),
+                p.email && safeStr(p.email, 50),
+                p.phone && safeStr(p.phone, 24),
+                p.linkedinUrl && safeStr(p.linkedinUrl, 60),
+              ]
+                .filter(Boolean)
+                .join(' · ');
+              return `${safeStr(p.name, 55)}${meta ? ` — ${meta}` : ''}`;
+            })
+          );
+        }
+      } else {
+        drawMutedNote(
+          ct?.note ||
+            'Nie wykryto bezpośrednich linków do komunikatorów, systemów rezerwacji/helpdesk ani strukturalnych profili zespołu.'
+        );
+      }
+    }
+
+    // =========================================================================
+    // SECTION 16: MAIL DELIVERABILITY GRADE & TLS PROTOCOL / HSTS PRELOAD AUDIT
+    // =========================================================================
+    if (!mods || mods.tlsAndMailAudit) {
+      const tm = result.tlsAndMailAudit;
+      const md = tm?.mailDeliverability;
+      const ta = tm?.tlsAudit;
+      drawSectionHeader(
+        '16',
+        `Audyt dostarczalności poczty (Ocena ${safeStr(md?.grade || '—', 4)}) i protokołów TLS`,
+        RECON_DESCRIPTIONS.tlsAndMailAuditSection
+      );
+      if (tm && md && ta) {
+        drawKeyValue(
+          'Ocena dostarczalności poczty',
+          `${md.score}/100 (Ocena ${md.grade}) · SPF lookups: ${md.spfLookupCount}/10${
+            md.spfExceedsLimit ? ' (PRZEKROCZONO LIMIT RFC 7208!)' : ''
+          }`,
+          {
+            badge: {
+              text: `OCENA ${md.grade}`,
+              tone: md.score >= 80 ? 'emerald' : md.score >= 55 ? 'amber' : 'red',
+            },
+          }
+        );
+        if (md.bimiSvg.found) {
+          drawKeyValue(
+            'Weryfikacja logo BIMI SVG',
+            md.bimiSvg.svgValid
+              ? `Poprawny plik SVG (${safeStr(md.bimiSvg.logoUrl, 80)})`
+              : `Niepoprawny lub niedostępny plik SVG (${safeStr(md.bimiSvg.logoUrl, 70)})`,
+            {
+              badge: {
+                text: md.bimiSvg.svgValid ? 'SVG OK' : 'BŁĄD BIMI',
+                tone: md.bimiSvg.svgValid ? 'emerald' : 'amber',
+              },
+            }
+          );
+        }
+        const protos = safeArr(ta.supportedProtocols, 6);
+        const hasDeprecatedTls = protos.some((p) => p.supported && p.deprecated);
+        const hasTls13 = protos.some((p) => p.version === 'TLSv1.3' && p.supported);
+        if (protos.length > 0) {
+          drawKeyValue(
+            'Obsługiwane wersje TLS',
+            protos
+              .map(
+                (p) =>
+                  `${p.version}: ${p.supported ? (p.deprecated ? 'TAK (przestarzały!)' : 'TAK') : 'NIE'}`
+              )
+              .join('  |  '),
+            {
+              mono: true,
+              badge: {
+                text: hasDeprecatedTls ? 'SŁABY TLS' : hasTls13 ? 'TLS 1.3 OK' : 'TLS 1.2',
+                tone: hasDeprecatedTls ? 'red' : 'emerald',
+              },
+            }
+          );
+        }
+        drawKeyValue(
+          'Klucz, łańcuch i protokoły HTTP',
+          [
+            ta.keyType && `Klucz: ${ta.keyType}`,
+            ta.chainLength > 0 && `Łańcuch: ${ta.chainLength} cert.`,
+            `HTTP/2: ${ta.http2Supported ? 'TAK' : 'NIE'}`,
+            `HTTP/3: ${ta.http3Advertised ? 'TAK' : 'NIE'}`,
+          ]
+            .filter(Boolean)
+            .join('  |  '),
+          { mono: true }
+        );
+        drawKeyValue(
+          'HSTS Preload (hstspreload.org)',
+          ta.hstsPreload.checked ? ta.hstsPreload.status || 'unknown' : 'nie sprawdzono',
+          {
+            badge: {
+              text:
+                ta.hstsPreload.status === 'preloaded'
+                  ? 'PRELOADED'
+                  : safeStr(ta.hstsPreload.status || 'BRAK', 14).toUpperCase(),
+              tone: ta.hstsPreload.status === 'preloaded' ? 'emerald' : 'neutral',
+            },
+          }
+        );
+        const recs = safeArr(md.recommendations, 8);
+        if (recs.length > 0) {
+          drawSubHeading('Rekomendacje poprawy konfiguracji poczty');
+          drawBulletList(recs.map((r) => `${safeStr(r.title, 60)}: ${safeStr(r.detail, 140)}`));
+        }
+      } else {
+        drawMutedNote('Moduł audytu dostarczalności poczty i TLS nie zwrócił danych.');
+      }
+    }
+
+    // =========================================================================
+    // SECTION 17: CLOUD BUCKETS, EXPOSED ENDPOINTS, CMS PLUGINS & JS VERSIONS
+    // =========================================================================
+    if (!mods || mods.cloudAndCms) {
+      const cc = result.cloudAndCms;
+      const cloudRes = safeArr(cc?.cloudResources, 20);
+      const exposed = safeArr(cc?.exposedEndpoints, 20);
+      const wpPlugins = safeArr(cc?.cmsProfile?.plugins, 25);
+      const wpThemes = safeArr<string>(cc?.cmsProfile?.themes, 6);
+      const jsLibs = safeArr(cc?.jsLibraries, 20);
+      drawSectionHeader(
+        '17',
+        `Zasoby chmurowe, endpointy API, wtyczki CMS i biblioteki JS`,
+        RECON_DESCRIPTIONS.cloudAndCmsSection
+      );
+      if (cc) {
+        if (cc.cmsProfile?.cmsName) {
+          drawKeyValue(
+            'Rozpoznany CMS / Silnik',
+            `${cc.cmsProfile.cmsName}${cc.cmsProfile.cmsVersion ? ` ${cc.cmsProfile.cmsVersion}` : ''}${
+              wpThemes.length > 0 ? ` · Motywy: ${wpThemes.slice(0, 4).join(', ')}` : ''
+            }`
+          );
+        }
+        if (cloudRes.length > 0) {
+          drawSubHeading(`Wykryte zasoby chmurowe (${cloudRes.length})`);
+          drawBulletList(
+            cloudRes.map(
+              (r) => `${safeStr(r.provider, 24)}: ${safeStr(r.resource, 55)} (${safeStr(r.url, 80)})`
+            )
+          );
+        }
+        if (exposed.length > 0) {
+          drawSubHeading(`Publiczne endpointy API i pliki .well-known (${exposed.length})`);
+          drawBulletList(
+            exposed.map(
+              (ep) =>
+                `${safeStr(ep.label, 40)} [HTTP ${ep.status ?? '?'} · ${safeStr(ep.category, 18)}]${
+                  ep.detail ? ` — ${safeStr(ep.detail, 70)}` : ''
+                }`
+            )
+          );
+        }
+        if (wpPlugins.length > 0) {
+          drawSubHeading(`Wykryte wtyczki WordPress (${wpPlugins.length})`);
+          drawBulletList(
+            wpPlugins.map(
+              (p) => `${safeStr(p.slug, 45)}${p.version ? ` v${safeStr(p.version, 20)}` : ''}`
+            )
+          );
+        }
+        if (jsLibs.length > 0) {
+          drawSubHeading(`Biblioteki JavaScript i pasywne ostrzeżenia wersji (${jsLibs.length})`);
+          drawBulletList(
+            jsLibs.map(
+              (lib) =>
+                `${safeStr(lib.name, 30)} ${safeStr(lib.version, 20)}${
+                  lib.outdatedWarning ? ` — UWAGA: ${safeStr(lib.outdatedWarning, 90)}` : ''
+                }`
+            )
+          );
+        }
+        if (
+          !cc.cmsProfile?.cmsName &&
+          cloudRes.length === 0 &&
+          exposed.length === 0 &&
+          wpPlugins.length === 0 &&
+          jsLibs.length === 0
+        ) {
+          drawMutedNote(
+            cc.note ||
+              'Nie wykryto publicznych zasobów chmurowych, otwartych specyfikacji API ani sygnatur wtyczek CMS.'
+          );
+        }
+      } else {
+        drawMutedNote('Moduł chmury, endpointów i CMS nie zwrócił danych.');
+      }
+    }
+
+    // =========================================================================
+    // SECTION 18: OFFICE METADATA (DOCX/XLSX/PPTX) & JPEG EXIF / GPS
+    // =========================================================================
+    if (!mods || mods.officeAndExif) {
+      const oe = result.officeAndExif;
+      const officeDocs = safeArr(oe?.officeDocs, 15);
+      const exifImages = safeArr(oe?.exifImages, 15);
+      drawSectionHeader(
+        '18',
+        `Metadane dokumentów Office (${officeDocs.length}) i zdjęć EXIF/GPS (${exifImages.length})`,
+        RECON_DESCRIPTIONS.officeAndExifSection
+      );
+      if (oe && (officeDocs.length > 0 || exifImages.length > 0)) {
+        if (officeDocs.length > 0) {
+          drawSubHeading('Dokumenty DOCX / XLSX / PPTX');
+          drawBulletList(
+            officeDocs.map((d) => {
+              const parts = [
+                d.creator && `Autor: ${safeStr(d.creator, 40)}`,
+                d.lastModifiedBy && `Ostatnio edytował: ${safeStr(d.lastModifiedBy, 40)}`,
+                d.company && `Firma: ${safeStr(d.company, 40)}`,
+                d.application && `Program: ${safeStr(d.application, 35)}`,
+                d.modified && `Zmodyfikowano: ${safeStr(d.modified, 24)}`,
+              ]
+                .filter(Boolean)
+                .join(' · ');
+              return `[${safeStr(d.format, 6)}] ${safeStr(d.fileName, 50)}${
+                parts ? ` — ${parts}` : ''
+              }`;
+            })
+          );
+        }
+        if (exifImages.length > 0) {
+          drawSubHeading('Zdjęcia JPEG z osadzonymi metadanymi EXIF / GPS');
+          drawBulletList(
+            exifImages.map((img) => {
+              const parts = [
+                (img.make || img.model) &&
+                  `Aparat: ${safeStr([img.make, img.model].filter(Boolean).join(' '), 45)}`,
+                img.software && `Program: ${safeStr(img.software, 40)}`,
+                img.dateTimeOriginal && `Data: ${safeStr(img.dateTimeOriginal, 24)}`,
+                img.hasGps &&
+                  img.gpsLat !== undefined &&
+                  img.gpsLon !== undefined &&
+                  `UWAGA GPS: ${img.gpsLat.toFixed(5)}, ${img.gpsLon.toFixed(5)}`,
+              ]
+                .filter(Boolean)
+                .join(' · ');
+              return `${safeStr(img.fileName, 50)}${parts ? ` — ${parts}` : ''}`;
+            })
+          );
+        }
+      } else {
+        drawMutedNote(
+          oe?.note ||
+            'Nie wykryto publicznych plików Office (DOCX/XLSX/PPTX) ani zdjęć JPEG z pozostawionymi metadanymi EXIF.'
+        );
+      }
+    }
+
+    // =========================================================================
+    // SECTION 19: REVERSE OSINT (SHARED SAN, REVERSE IP & WAYBACK DIFF)
+    // =========================================================================
+    if (!mods || mods.reverseOsint) {
+      const rv = result.reverseOsint;
+      const sanShared = safeArr<string>(rv?.sanSharedDomains, 40);
+      const revIp = safeArr<string>(rv?.reverseIp?.domains, 40);
+      const wbDiff = safeArr(rv?.waybackTimeline, 6);
+      drawSectionHeader(
+        '19',
+        `Powiązania Reverse OSINT i ewolucja historyczna (${sanShared.length} SAN · ${revIp.length} RevIP)`,
+        RECON_DESCRIPTIONS.reverseOsintSection
+      );
+      if (rv && (sanShared.length > 0 || revIp.length > 0 || wbDiff.length > 0)) {
+        if (sanShared.length > 0) {
+          drawKeyValue(
+            `Inne domeny w certyfikacie TLS SAN (${sanShared.length})`,
+            sanShared.slice(0, 24).join(', '),
+            { mono: true }
+          );
+        }
+        if (revIp.length > 0) {
+          drawKeyValue(
+            `Sąsiednie domeny na IP ${safeStr(rv.reverseIp?.ip || '', 45)} (${rv.reverseIp?.totalCount || revIp.length})`,
+            revIp.slice(0, 24).join(', '),
+            { mono: true }
+          );
+        }
+        if (wbDiff.length > 0) {
+          drawSubHeading('Historyczne migawki Wayback Machine (ewolucja strony)');
+          drawBulletList(
+            wbDiff.map((s) => {
+              const bits = [
+                s.title && `Tytuł: „${safeStr(s.title, 55)}”`,
+                s.cmsHint && `CMS: ${safeStr(s.cmsHint, 24)}`,
+                safeArr<string>(s.nips, 3).length > 0 && `NIP: ${s.nips.join(', ')}`,
+                safeArr<string>(s.phones, 3).length > 0 && `Tel: ${s.phones.slice(0, 2).join(', ')}`,
+              ]
+                .filter(Boolean)
+                .join(' · ');
+              return `${safeStr(s.dateFormatted, 14)}${bits ? ` — ${bits}` : ''}`;
+            })
+          );
+        }
+      } else {
+        drawMutedNote(
+          rv?.note ||
+            'Nie wykryto współdzielonych domen w SAN/Reverse IP ani historycznych migawek HTML do porównania.'
+        );
+      }
+    }
+
+    // =========================================================================
+    // SECTION 20: COMBINED SCANNER E-MAIL CONTACTS (OPTIONAL)
     // =========================================================================
     if (attachedContacts.length > 0) {
       drawSectionHeader(
-        '14',
+        '20',
         `Połączony wykaz kontaktów e-mail ze Skanera (${attachedContacts.length})`,
         RECON_DESCRIPTIONS.combinedContactsSection
       );
@@ -1986,12 +2429,12 @@ export async function generateReconPdfBuffer(
     }
 
     // =========================================================================
-    // SECTION 15: SCANNED SUBPAGES — CLEAN COMPACT TABLE
+    // SECTION 21: SCANNED SUBPAGES — CLEAN COMPACT TABLE
     // =========================================================================
     const scannedPages = safeArr(result.pagesScanned, 120);
     if (scannedPages.length > 0) {
       drawSectionHeader(
-        attachedContacts.length > 0 ? '15' : '14',
+        attachedContacts.length > 0 ? '21' : '20',
         `Przeskanowane strony (${scannedPages.length})`,
         RECON_DESCRIPTIONS.scannedPagesSection
       );

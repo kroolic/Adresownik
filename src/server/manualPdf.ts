@@ -44,12 +44,18 @@ const RECON_MODULE_ORDER: Array<keyof ReconConfig> = [
   'screenshot',
   'business',
   'registries',
+  'bankingAndLegal',
+  'commsAndTeam',
   'dpoAndPrivacy',
   'emailIntel',
+  'tlsAndMailAudit',
   'saasAndTracking',
+  'cloudAndCms',
   'documentMeta',
+  'officeAndExif',
   'reputation',
   'githubIntel',
+  'reverseOsint',
   'publicFiles',
   'httpAndTech',
   'dns',
@@ -500,7 +506,7 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
       ['Data wygenerowania PDF', generatedAt],
       [
         'Zakres dokumentacji',
-        'Skaner e-mail (URL, podstrony, subdomeny crt.sh 10–100, weryfikacja MX bez wysyłki, eksport Excel .xlsx / CSV / JSON), 11 ustawień crawlera, 19 modułów rekonesansu OSINT (w tym aktywne subdomeny / Takeover, IOD/RODO, GitHub), graf powiązań OSINT, wspólny raport PDF oraz pełna historia wersji.',
+        'Skaner e-mail (URL, podstrony, subdomeny crt.sh 10–100, weryfikacja MX bez wysyłki, eksport Excel .xlsx / CSV / JSON), 11 ustawień crawlera, 25 modułów rekonesansu OSINT (w tym rachunki IBAN/BDO/e-commerce, komunikatory i zespół, audyt dostarczalności poczty i TLS, chmura/CMS/JS, metadane Office i EXIF/GPS, powiązania Reverse OSINT), porównywarka zmian (Diff), graf powiązań OSINT, wspólny raport PDF oraz pełna historia wersji.',
       ],
     ]);
 
@@ -509,8 +515,8 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
       '01.  Wprowadzenie, prywatność danych, interfejs i tryb dzień/noc',
       '02.  Skaner e-mail: ekstrakcja, subdomeny crt.sh, weryfikacja MX i eksport Excel (.xlsx)',
       '03.  Szczegółowy opis 11 ustawień crawlera i zabezpieczeń sieciowych',
-      '04.  Pasywny rekonesans OSINT, graf powiązań oraz wspólny raport PDF (OSINT + e-maile)',
-      '05.  Szczegółowy opis wszystkich 19 modułów rekonesansu (przełączniki TAK / NIE)',
+      '04.  Pasywny rekonesans OSINT, graf powiązań, porównywarka zmian (Diff) i wspólny PDF',
+      '05.  Szczegółowy opis wszystkich 25 modułów rekonesansu (przełączniki TAK / NIE)',
       '06.  Historia skanowań, wznawianie serii oraz podgląd robots.txt i security.txt',
       '07.  Bezpieczeństwo, RODO, obejście blokad WAF i instalacja na hostingu (/adresownik)',
       '08.  Historia zmian i nowości w kolejnych wersjach (aktualizowana automatycznie)',
@@ -663,19 +669,23 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
     drawBulletList([
       {
         lead: 'Wybór modułów (TAK / NIE)',
-        body: 'Rozwiń sekcję „Zakres poszukiwań” i włącz tylko potrzebne moduły (z 19 dostępnych — w tym aktywne sprawdzenie subdomen crt.sh pod kątem HTTP i przejęcia Subdomain Takeover, wykrywanie Inspektora Ochrony Danych IOD/RODO oraz powiązanych organizacji GitHub). Przyciski „Wszystkie TAK” i „Wszystkie NIE” pozwalają błyskawicznie zmienić cały zestaw.',
+        body: 'Rozwiń sekcję „Zakres poszukiwań” i włącz tylko potrzebne moduły (z 25 dostępnych — obejmujących m.in. rachunki bankowe IBAN z walidacją MOD-97 i Białą Listą VAT, BDO i e-commerce, komunikatory i zespół, ocenę dostarczalności poczty A+–F i audyt TLS 1.0–1.3/HSTS Preload, zasoby chmurowe i wtyczki CMS, metadane Office/EXIF-GPS, powiązania Reverse OSINT, aktywne subdomeny z ryzykiem Takeover, IOD/RODO oraz GitHub). Przyciski „Wszystkie TAK” i „Wszystkie NIE” pozwalają błyskawicznie zmienić cały zestaw.',
       },
       {
         lead: 'Wizualna mapa powiązań (Interaktywny graf OSINT)',
-        body: 'W zakładce „Mapa powiązań” (oraz na górze widoku „Wszystkie”) aplikacja rysuje interaktywny graf wektorowy łączący domenę główną z aktywnymi subdomenami (z czerwonym alertem Subdomain Takeover), infrastrukturą IP/ASN/MX/NS, narzędziami SaaS i ID analitycznymi, rejestrami/IOD/GitHub oraz kontaktami e-mail. Graf obsługuje przybliżanie, przesuwanie, filtrowanie kategorii, podgląd szczegółów po kliknięciu węzła oraz eksport do pliku wektorowego SVG.',
+        body: 'W zakładce „Mapa powiązań” (oraz na górze widoku „Wszystkie”) aplikacja rysuje interaktywny graf wektorowy łączący domenę główną z aktywnymi subdomenami, domenami współdzielonymi (SAN/Reverse IP), infrastrukturą IP/ASN/MX/NS i chmurą, narzędziami SaaS i ID analitycznymi, rejestrami/IBAN/IOD/GitHub oraz kontaktami e-mail i komunikatorami. Graf obsługuje przybliżanie, przesuwanie, filtrowanie kategorii, podgląd szczegółów i eksport SVG.',
+      },
+      {
+        lead: 'Porównywarka zmian (Diff) i powiązania w historii lokalnej',
+        body: 'Każde ponowne skanowanie tej samej domeny automatycznie archiwizuje do 4 poprzednich migawek w przeglądarce. Zakładka „Porównanie zmian” zestawia dowolne dwa skany, pokazując dodane i usunięte subdomeny, zmiany IP/ASN/DNS/SSL, oceny poczty, nagłówków bezpieczeństwa, wtyczek CMS, zarządu KRS, rachunków IBAN i telefonów. Moduł Reverse OSINT dodatkowo automatycznie wykrywa powiązania między domenami z lokalnej historii (wspólny IP, NIP, GTM/GA4/Pixel lub hash Favicon).',
       },
       {
         lead: 'Tryb „Wklej tekst / HTML” w Rekonesansie',
-        body: 'Jeśli docelowa strona blokuje automatyczne pobieranie (Cloudflare, WAF, HTTP 403), skopiuj treść strony (np. zakładkę Kontakt lub Politykę prywatności) z własnej przeglądarki i wklej ją w zakładce „Wklej tekst / HTML”. System wyciągnie telefony, dane IOD/RODO, NIP, REGON, KRS, VAT-EU, sprawdzi je w rejestrach MF/KRS/VIES i automatycznie połączy z raportem tej samej domeny.',
+        body: 'Jeśli docelowa strona blokuje automatyczne pobieranie (Cloudflare, WAF, HTTP 403), skopiuj treść strony (np. zakładkę Kontakt, Regulamin lub Politykę prywatności) z własnej przeglądarki i wklej ją w zakładce „Wklej tekst / HTML”. System wyciągnie telefony, rachunki IBAN, BDO, płatności/kurierów, komunikatory, dane zespołu, IOD/RODO, NIP, REGON, KRS, VAT-EU, sprawdzi je w rejestrach MF/KRS/VIES i połączy z raportem tej samej domeny.',
       },
       {
         lead: 'Wspólny raport PDF (OSINT + kontakty e-mail ze Skanera) i JSON',
-        body: 'Jeśli w historii Skanera zapisane są adresy e-mail dla tej samej domeny, obok przycisku „Pobierz PDF” pojawia się opcja „Dołącz e-maile ze Skanera”. Jej zaznaczenie generuje jeden kompletny raport audytowy A4 zawierający wszystkie moduły OSINT oraz połączoną tabelę znalezionych kontaktów wraz z wynikami weryfikacji MX.',
+        body: 'Jeśli w historii Skanera zapisane są adresy e-mail dla tej samej domeny, obok przycisku „Pobierz PDF” pojawia się opcja „Dołącz e-maile ze Skanera”. Jej zaznaczenie generuje jeden kompletny raport audytowy A4 zawierający wszystkie 25 modułów OSINT oraz połączoną tabelę znalezionych kontaktów wraz z wynikami weryfikacji MX.',
       },
     ]);
 
@@ -690,12 +700,12 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
     // =========================================================================
     drawChapterHeader(
       '05',
-      'Szczegółowy opis wszystkich 19 modułów rekonesansu',
+      'Szczegółowy opis wszystkich 25 modułów rekonesansu',
       'Co dokładnie sprawdza każdy przełącznik TAK / NIE, co oznaczają zebrane dane i kiedy go użyć.'
     );
 
     drawParagraph(
-      'Poniższa lista opisuje wszystkie 19 modułów dostępnych w panelu „Zakres poszukiwań” Rekonesansu domeny. Te same zwięzłe opisy są dostępne w aplikacji po kliknięciu ikonki (i) obok każdego przełącznika.'
+      'Poniższa lista opisuje wszystkie 25 modułów dostępnych w panelu „Zakres poszukiwań” Rekonesansu domeny. Te same zwięzłe opisy są dostępne w aplikacji po kliknięciu ikonki (i) obok każdego przełącznika.'
     );
 
     RECON_MODULE_ORDER.forEach((key, idx) => {

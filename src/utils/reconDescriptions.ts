@@ -162,4 +162,26 @@ export const RECON_DESCRIPTIONS = {
   // PDF 11: Scanned subpages
   scannedPagesSection:
     'Wykaz adresów podstron pobranych i przeanalizowanych przez crawler w trakcie tego badania. Kolumna „Nowe dane” pokazuje, ile nowych numerów telefonów lub identyfikatorów firmowych (NIP/REGON/KRS) wykryto na danej podstronie.',
+
+  // New v1.10.0 OSINT Sections
+  bankingAndLegalSection:
+    'Wywiad gospodarczy ze strony i regulaminów: wykryte rachunki bankowe (NRB/IBAN z weryfikacją sumy kontrolnej MOD-97, nazwą banku i porównaniem z Białą Listą VAT MF), numery BDO, kapitał zakładowy, sąd rejestrowy, bramki płatnicze, firmy kurierskie oraz powiązania z BIP, zamówieniami publicznymi i dotacjami UE.',
+
+  commsAndTeamSection:
+    'Kanały bezpośredniego kontaktu i struktura organizacyjna: linki do komunikatorów (WhatsApp, Telegram, Signal, Discord, Messenger, Teams), systemów rezerwacji i wsparcia (Calendly, Booksy, Zendesk, Intercom, LiveChat) oraz tabela wykrytych członków zespołu i osób kontaktowych.',
+
+  tlsAndMailAuditSection:
+    'Kompleksowa ocena konfiguracji poczty (skala A+ do F z kontrolą limitu 10 zapytań DNS w SPF, DMARC, DKIM, MTA-STS, TLS-RPT i podglądem BIMI SVG) oraz techniczny audyt protokołów TLS (w tym wykrywanie przestarzałych TLS 1.0/1.1), siły klucza, wsparcia HTTP/2 i HTTP/3 oraz statusu HSTS Preload.',
+
+  cloudAndCmsSection:
+    'Pasywna mapa zasobów chmurowych (AWS S3, Azure Blob, Google Cloud Storage, Firebase, Supabase), otwartych endpointów API i plików well-known (GraphQL, Swagger/OpenAPI, source maps, nostr.json, atproto-did) oraz szczegółowy profil wersji CMS (motywy i wtyczki WordPress) i bibliotek JavaScript z ostrzeżeniami o przestarzałych wersjach.',
+
+  officeAndExifSection:
+    'Analiza metadanych publicznych dokumentów biurowych Microsoft Office (DOCX, XLSX, PPTX — autor, firma, program, ostatnia edycja) oraz danych EXIF opublikowanych zdjęć JPG (model aparatu, edytor graficzny oraz wykrywanie wrażliwych współrzędnych GPS).',
+
+  reverseOsintSection:
+    'Powiązania międzydomenowe i ewolucja historyczna: inne domeny na wspólnym certyfikacie SSL (SAN) lub wspólnym adresie IP (Reverse IP), porównanie historycznych migawek z Wayback Machine (zmiany tytułów, CMS, telefonów i NIP) oraz pivoty analityczne względem innych domen zapisanych w lokalnej historii.',
+
+  scanDiffSection:
+    'Automatyczne porównanie bieżącego rekonesansu z wcześniejszym zapisanym skanem tej samej domeny (lub dowolnym innym zapisem z historii). Pozwala szybko wychwycić zmiany IP, subdomen, certyfikatu SSL, technologii, składu zarządu KRS, rachunków bankowych oraz danych kontaktowych.',
 } as const;

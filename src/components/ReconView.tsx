@@ -34,6 +34,7 @@ import {
   type ReconConfig,
   type ReconProgress,
   type ReconPublicFile,
+  type SavedReconRecord,
 } from '../types.ts';
 import {
   buildExportFilename,
@@ -58,11 +59,14 @@ import {
   ReconConfigPanel,
 } from './ReconConfigPanel.tsx';
 import { ReconDeepOsintSections } from './ReconDeepOsintSections.tsx';
+import { ReconDiffView } from './ReconDiffView.tsx';
 import { ReconExtendedSections } from './ReconExtendedSections.tsx';
+import { ReconIntelligenceSections } from './ReconIntelligenceSections.tsx';
 
 type ReconSectionTab =
   | 'all'
   | 'graph'
+  | 'diff'
   | 'business'
   | 'files'
   | 'http'
@@ -107,6 +111,8 @@ interface ReconViewProps {
   onFreshRescan: () => void;
   onStopRecon: () => void;
   onSendToEmailScanner: (url: string) => void;
+  allReconHistory?: SavedReconRecord[];
+  previousSnapshots?: DomainReconResult[];
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -169,6 +175,8 @@ export function ReconView({
   onFreshRescan,
   onStopRecon,
   onSendToEmailScanner,
+  allReconHistory = [],
+  previousSnapshots = [],
 }: ReconViewProps) {
   const [reconInputMode, setReconInputMode] = useState<'url' | 'manual'>('url');
   const [manualContent, setManualContent] = useState('');
@@ -255,17 +263,25 @@ export function ReconView({
   }, [result]);
 
   const visibleTabIds = useMemo(() => {
-    const ids = new Set<ReconSectionTab>(['all', 'graph']);
-    if (resultModules.business || resultModules.registries) ids.add('business');
+    const ids = new Set<ReconSectionTab>(['all', 'graph', 'diff']);
+    if (
+      resultModules.business ||
+      resultModules.registries ||
+      resultModules.bankingAndLegal ||
+      resultModules.commsAndTeam
+    ) {
+      ids.add('business');
+    }
     if (resultModules.publicFiles || resultModules.wayback || resultModules.ecosystem) {
       ids.add('files');
     }
-    if (resultModules.httpAndTech) ids.add('http');
+    if (resultModules.httpAndTech || resultModules.cloudAndCms) ids.add('http');
     if (
       resultModules.dns ||
       resultModules.tls ||
       resultModules.rdapDomain ||
-      resultModules.network
+      resultModules.network ||
+      resultModules.tlsAndMailAudit
     ) {
       ids.add('dns_tls');
     }
@@ -276,7 +292,9 @@ export function ReconView({
       resultModules.documentMeta ||
       resultModules.reputation ||
       resultModules.dpoAndPrivacy ||
-      resultModules.githubIntel
+      resultModules.githubIntel ||
+      resultModules.officeAndExif ||
+      resultModules.reverseOsint
     ) {
       ids.add('deep');
     }
@@ -1222,9 +1240,21 @@ export function ReconView({
                   { id: 'all' as const, label: 'Wszystkie', visible: true },
                   { id: 'graph' as const, label: 'Mapa powiązań', visible: true },
                   {
+                    id: 'diff' as const,
+                    label:
+                      previousSnapshots.length > 0
+                        ? `Porównanie zmian (${previousSnapshots.length})`
+                        : 'Porównanie zmian',
+                    visible: true,
+                  },
+                  {
                     id: 'business' as const,
-                    label: '1. Firma i rejestry',
-                    visible: resultModules.business || resultModules.registries,
+                    label: '1. Firma, IBAN i zespół',
+                    visible:
+                      resultModules.business ||
+                      resultModules.registries ||
+                      resultModules.bankingAndLegal ||
+                      resultModules.commsAndTeam,
                   },
                   {
                     id: 'files' as const,
@@ -1234,17 +1264,18 @@ export function ReconView({
                   },
                   {
                     id: 'http' as const,
-                    label: '3. HTTP i technologie',
-                    visible: resultModules.httpAndTech,
+                    label: '3. HTTP, CMS i chmura',
+                    visible: resultModules.httpAndTech || resultModules.cloudAndCms,
                   },
                   {
                     id: 'dns_tls' as const,
-                    label: '4. DNS, RDAP i TLS',
+                    label: '4. DNS, TLS i poczta',
                     visible:
                       resultModules.dns ||
                       resultModules.tls ||
                       resultModules.rdapDomain ||
-                      resultModules.network,
+                      resultModules.network ||
+                      resultModules.tlsAndMailAudit,
                   },
                   {
                     id: 'subdomains' as const,
@@ -1253,14 +1284,16 @@ export function ReconView({
                   },
                   {
                     id: 'deep' as const,
-                    label: '6. E-mail, IOD, GitHub, SaaS',
+                    label: '6. Głęboki OSINT i pliki',
                     visible:
                       resultModules.emailIntel ||
                       resultModules.saasAndTracking ||
                       resultModules.documentMeta ||
                       resultModules.reputation ||
                       resultModules.dpoAndPrivacy ||
-                      resultModules.githubIntel,
+                      resultModules.githubIntel ||
+                      resultModules.officeAndExif ||
+                      resultModules.reverseOsint,
                   },
                 ]
               )
@@ -1353,6 +1386,15 @@ export function ReconView({
           {/* Interactive OSINT Relationship Graph */}
           {showSection('graph') && (
             <OsintGraph result={result} matchedContacts={matchedScannerContacts} />
+          )}
+
+          {/* Scan Diff Comparator (dedicated tab) */}
+          {activeSectionTab === 'diff' && (
+            <ReconDiffView
+              current={result}
+              previousSnapshots={previousSnapshots}
+              allReconHistory={allReconHistory}
+            />
           )}
 
           {/* ================================================================= */}
@@ -2378,6 +2420,25 @@ export function ReconView({
             }
             showDpoPrivacy={showSection('deep') && Boolean(resultModules.dpoAndPrivacy)}
             showGithubIntel={showSection('deep') && Boolean(resultModules.githubIntel)}
+            copiedId={copiedId}
+            onCopy={handleCopy}
+            onSendToEmailScanner={onSendToEmailScanner}
+          />
+
+          {/* Extended Intelligence (v1.10): IBAN/BDO/E-commerce, Messengers/Team, TLS & Mail Grade, Cloud/CMS, Office/EXIF, Reverse OSINT */}
+          <ReconIntelligenceSections
+            result={result}
+            allReconHistory={allReconHistory}
+            showBankingAndLegal={
+              showSection('business') && Boolean(resultModules.bankingAndLegal)
+            }
+            showCommsAndTeam={showSection('business') && Boolean(resultModules.commsAndTeam)}
+            showTlsAndMailAudit={
+              showSection('dns_tls') && Boolean(resultModules.tlsAndMailAudit)
+            }
+            showCloudAndCms={showSection('http') && Boolean(resultModules.cloudAndCms)}
+            showOfficeAndExif={showSection('deep') && Boolean(resultModules.officeAndExif)}
+            showReverseOsint={showSection('deep') && Boolean(resultModules.reverseOsint)}
             copiedId={copiedId}
             onCopy={handleCopy}
             onSendToEmailScanner={onSendToEmailScanner}

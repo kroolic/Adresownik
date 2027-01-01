@@ -24,9 +24,22 @@ export const APP_GITHUB_URL = /^https:\/\/github\.com\/[a-zA-Z0-9._-]+\/[a-zA-Z0
   ? rawGithubEnv
   : 'https://github.com/kroolic/adresownik';
 
-export const APP_VERSION = '1.9.0';
+export const APP_VERSION = '1.10.0';
 
 export const APP_VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.10.0',
+    date: '2027-01-01',
+    title: '6 nowych modułów OSINT (25 łącznie): IBAN/BDO/e-commerce, komunikatory i zespół, audyt poczty i TLS, chmura/CMS/JS, metadane Office i EXIF/GPS, Reverse OSINT oraz porównywarka zmian (Diff)',
+    notes: [
+      'Dodano moduł „Rachunki bankowe (IBAN), BDO, e-commerce i zamówienia”: wykrywa polskie NRB i unijne IBAN z walidacją sumy kontrolnej MOD-97, rozpoznaniem banku i automatycznym porównaniem z Białą Listą VAT MF, wyodrębnia numery BDO, sąd rejestrowy, kapitał zakładowy, licencje regulacyjne (KNF/UOKiK/MRiT), bramki płatności (Przelewy24, PayU, BLIK, Stripe, Tpay i in.), kurierów (InPost, DPD, DHL, Orlen Paczka), linki BIP, zamówienia publiczne (e-Zamówienia, Baza Konkurencyjności, TED) oraz wzmianki o dotacjach UE.',
+      'Dodano moduł „Komunikatory, rezerwacje, helpdesk i zespół”: wykrywa kanały WhatsApp, Telegram, Signal, Discord, Messenger, Teams, systemy rezerwacji/helpdesk/live-chat (Calendly, Cal.com, Booksy, ZnanyLekarz, Zendesk, Intercom, Freshdesk, LiveChat, Tawk.to, Crisp, Tidio), generuje linki Google Maps / OpenStreetMap dla wykrytych adresów fizycznych oraz buduje tabelę kluczowych osób (imię i nazwisko, rola, e-mail, telefon, LinkedIn).',
+      'Dodano moduł „Audyt dostarczalności poczty (A+–F) i protokołów TLS”: przyznaje ocenę 0–100 (A+–F), zlicza zapytania DNS rekordu SPF względem limitu RFC 7208 (max 10), weryfikuje plik SVG z rekordu BIMI, sprawdza aktywne wersje TLS 1.0/1.1/1.2/1.3, siłę klucza, łańcuch certyfikatów, HTTP/2 ALPN, HTTP/3 (Alt-Svc) oraz status na liście HSTS Preload (hstspreload.org).',
+      'Dodano moduł „Chmura, otwarte API, wtyczki CMS i biblioteki JS”: wykrywa publiczne zasoby AWS S3, Azure Blob, GCS, Firebase, Supabase, Cloudflare R2/Workers i DO Spaces, odpytuje endpointy /.well-known (nostr.json, atproto-did, Apple Pay), /graphql, /swagger.json, /openapi.json, /wp-json/ i mapy źródeł *.js.map, rozpoznaje motywy i wtyczki WordPress oraz wersje bibliotek JS (jQuery, Bootstrap, Lodash, Moment, Vue, React) z pasywnymi ostrzeżeniami o przestarzałych wydaniach.',
+      'Dodano moduł „Metadane plików Office (DOCX/XLSX/PPTX) i zdjęć EXIF/GPS”: bez zewnętrznych zależności odczytuje autora, ostatniego edytora, nazwę firmy i program z publicznych dokumentów Office oraz wyodrębnia z publicznych zdjęć JPEG dane EXIF (model aparatu, oprogramowanie, datę wykonania) i ostrzega o pozostawionych współrzędnych GPS (z linkiem na mapę).',
+      'Dodano moduł „Reverse OSINT i ewolucja historyczna” oraz „Porównywarkę zmian (Diff)”: prezentuje inne domeny ze wspólnego certyfikatu TLS (SAN), sąsiadów z tego samego IP (Reverse IP), historyczne migawki z Wayback Machine (zmiany tytułu, CMS, NIP i telefonów w czasie), automatyczne powiązania między domenami w lokalnej historii przeglądarki (wspólny IP, NIP, GTM/GA4/Pixel, hash Favicon) oraz zakładkę „Porównanie zmian” z automatyczną archiwizacją do 4 poprzednich skanów domeny. Wszystkie 6 modułów zostało w pełni uwzględnionych w Grafie OSINT, raporcie PDF oraz instrukcji PDF.',
+    ],
+  },
   {
     version: '1.9.0',
     date: '2027-01-01',
