@@ -36,7 +36,8 @@ export const DEFAULT_CRAWLER_CONFIG: CrawlerConfig = {
   retryBackoffEnabled: true,
   circuitBreakerEnabled: true,
   customUserAgentEnabled: true,
-  userAgent: 'AdresownikBot/1.0 (+https://adresownik.local/bot; kontakt@adresownik.local)',
+  userAgent:
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   compressionEnabled: true,
   cookieJarEnabled: true,
   followRedirects: true,

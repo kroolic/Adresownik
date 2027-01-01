@@ -28,6 +28,19 @@ export default defineConfig(({command}) => {
           }
         },
       },
+      {
+        name: 'exclude-aistudio-chat-attachments',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const aistudioDir = path.resolve(__dirname, 'dist/assets/aistudio');
+          if (fs.existsSync(aistudioDir)) {
+            fs.rmSync(aistudioDir, {recursive: true, force: true});
+          }
+        },
+      },
     ],
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.

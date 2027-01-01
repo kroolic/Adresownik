@@ -3,7 +3,6 @@ import {
   BookOpen,
   ChevronDown,
   ChevronUp,
-  Code2,
   Download,
   ExternalLink,
   FileCode2,
@@ -76,7 +75,7 @@ import {
   upsertReconRecord,
   upsertScanRecord,
 } from './utils/storage.ts';
-import { APP_GITHUB_URL, APP_VERSION } from './version.ts';
+import { APP_VERSION } from './version.ts';
 
 type InputMode = 'url' | 'manual';
 type ThemeMode = 'light' | 'dark';
@@ -1611,21 +1610,6 @@ export default function App() {
                         <span className="font-mono text-xs text-slate-700">crt.sh</span>) i dopasuje
                         do nich imiona, nazwiska lub nazwy działów. Ponowne skanowanie tej samej
                         domeny automatycznie pomija już sprawdzone podstrony.
-                      </p>
-                      <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
-                          <Code2 className="w-3.5 h-3.5 text-slate-500" />
-                          <span>Projekt open-source:</span>
-                        </span>
-                        <a
-                          href={APP_GITHUB_URL}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-mono text-blue-700 hover:text-blue-900 hover:underline break-all"
-                        >
-                          <span>{APP_GITHUB_URL}</span>
-                          <ExternalLink className="w-3 h-3 shrink-0" />
-                        </a>
                       </p>
                     </div>
                   </div>

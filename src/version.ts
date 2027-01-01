@@ -11,22 +11,19 @@ export interface VersionEntry {
   notes: string[];
 }
 
-const rawGithubEnv =
-  typeof import.meta !== 'undefined' &&
-  typeof (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GITHUB_URL ===
-    'string'
-    ? (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GITHUB_URL?.trim() || ''
-    : '';
-
-export const APP_GITHUB_URL = /^https:\/\/github\.com\/[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+/i.test(
-  rawGithubEnv
-)
-  ? rawGithubEnv
-  : 'https://github.com/kroolic/adresownik';
-
-export const APP_VERSION = '1.10.2';
+export const APP_VERSION = '1.10.3';
 
 export const APP_VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.10.3',
+    date: '2027-01-01',
+    title: 'Klauzula edukacyjna (wyłączenie odpowiedzialności), neutralny User-Agent i usunięcie danych autora',
+    notes: [
+      'Dodano w README.md, instrukcji obsługi PDF oraz oknie wersji wyraźną klauzulę informującą, że aplikacja służy wyłącznie do celów edukacyjnych, badawczych oraz sprawdzania własnych stron lub środowisk laboratoryjnych, z pełnym wyłączeniem odpowiedzialności twórcy za sposób wykorzystania narzędzia.',
+      'Ukryto nazwę aplikacji w wychodzących zapytaniach HTTP — wszystkie moduły skanera i rekonesansu używają teraz neutralnego, standardowego nagłówka przeglądarki (z automatyczną migracją zapisanych wcześniej ustawień).',
+      'Usunięto z aplikacji, dokumentów PDF, plików konfiguracyjnych i README wszelkie odnośniki do repozytorium GitHub oraz dane mogące identyfikować autora.',
+    ],
+  },
   {
     version: '1.10.2',
     date: '2027-01-01',
@@ -82,11 +79,10 @@ export const APP_VERSION_HISTORY: VersionEntry[] = [
   {
     version: '1.8.0',
     date: '2027-01-01',
-    title: 'Limit subdomen crt.sh (10–100), logo na stronie głównej, link GitHub i automatyczna historia w PDF',
+    title: 'Limit subdomen crt.sh (10–100), logo na stronie głównej i automatyczna historia w PDF',
     notes: [
       'Dodano wybór maksymalnej liczby dodatkowych subdomen z crt.sh w Skanerze e-maili: gotowe progi 10, 20, 50, 100 oraz pole do wpisania własnej liczby (od 1 do 100 subdomen).',
-      'Umieszczono logo wektorowe Adresownika bezpośrednio w nagłówku strony głównej (Skanera strony i Rekonesansu domeny), poza panelem bocznym, ikoną favicon i dokumentami PDF.',
-      'Zaktualizowano oficjalny adres repozytorium Open-Source w całej aplikacji oraz dokumentach PDF na https://github.com/kroolic/adresownik.',
+      'Umieszczono logo wektorowe aplikacji bezpośrednio w nagłówku strony głównej (Skanera strony i Rekonesansu domeny), poza panelem bocznym, ikoną favicon i dokumentami PDF.',
       'Rozszerzono instrukcję obsługi PDF o automatycznie synchronizowany rozdział „Historia zmian i nowości w kolejnych wersjach” oraz bieżący opis wszystkich funkcji aplikacji, zachowując przechowywanie historii wyłącznie lokalnie w przeglądarce i eksport wyników na dysk (CSV, JSON, PDF).',
     ],
   },
@@ -96,7 +92,7 @@ export const APP_VERSION_HISTORY: VersionEntry[] = [
     title: 'Instrukcja obsługi w PDF, logo aplikacji, tryb noc/dzień i dymki (i) przy wszystkich opcjach',
     notes: [
       'Dodano pobieranie pełnej, wielorozdziałowej instrukcji obsługi aplikacji w formacie PDF (z górnego paska, panelu bocznego oraz okna wersji), opisującej wszystkie funkcje Skanera, 11 ustawień crawlera, 16 modułów rekonesansu OSINT i wdrożenie w podkatalogu /adresownik.',
-      'Dodano dedykowane logo wektorowe Adresownika (w panelu bocznym, nagłówku mobilnym, ikonie przeglądarki favicon oraz nagłówku dokumentów PDF).',
+      'Dodano dedykowane logo wektorowe aplikacji (w panelu bocznym, nagłówku mobilnym, ikonie przeglądarki favicon oraz nagłówku dokumentów PDF).',
       'Dodano przełącznik „Tryb nocny / Tryb dzienny” w górnym pasku z automatycznym zapamiętywaniem wyboru w przeglądarce i pełną paletą ciemną bez migotania przy ładowaniu.',
       'Dodano szczegółowe dymki informacyjne po kliknięciu w ikonę (i) przy każdej włączanej i wyłączanej opcji zarówno w Skanerze (podstrony, subdomeny crt.sh, pomijanie odwiedzonych, 11 ustawień crawlera), jak i w Rekonesansie (wszystkie 16 przełączników TAK/NIE, opcje podstron oraz weryfikacja rejestrów w trybie ręcznym).',
     ],
@@ -104,11 +100,10 @@ export const APP_VERSION_HISTORY: VersionEntry[] = [
   {
     version: '1.6.0',
     date: '2027-01-01',
-    title: 'E-maile z subdomen crt.sh, wsparcie podkatalogu na hostingu i link GitHub Open-Source',
+    title: 'E-maile z subdomen crt.sh i wsparcie podkatalogu na hostingu',
     notes: [
       'Skaner e-maili dla domeny głównej automatycznie odpytuje Certificate Transparency (crt.sh / CertSpotter), wybiera aktywne subdomeny WWW i pobiera z nich adresy e-mail (wraz z ich podstronami kontaktowymi), wyraźnie oznaczając subdomenę źródłową w tabeli wyników.',
       'Dodano wsparcie publikacji aplikacji w podkatalogu na hostingu (np. /adresownik/) dzięki względnym ścieżkom zasobów i zapytań API oraz obsłudze zmiennej środowiskowej BASE_PATH po stronie serwera.',
-      'Dodano w opisie aplikacji oraz oknie wersji link do otwartego repozytorium projektu na GitHubie (konfigurowalny przez VITE_GITHUB_URL).',
     ],
   },
   {

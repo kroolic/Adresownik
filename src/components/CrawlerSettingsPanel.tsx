@@ -226,8 +226,8 @@ export function CrawlerSettingsPanel({
         <div className="divide-y divide-slate-200/80">
           <ToggleRow
             id="cfg-ua"
-            label="Przejrzysty i konfigurowalny User-Agent"
-            description="Wysyła jawną nazwę bota z adresem kontaktowym dla administratorów."
+            label="Konfigurowalny nagłówek User-Agent"
+            description="Wysyła neutralny nagłówek przeglądarki lub własny identyfikator."
             help={CRAWLER_OPTION_HELP.ua}
             align="right"
             checked={config.customUserAgentEnabled}

@@ -8,7 +8,7 @@ import {
   SCANNER_OPTION_HELP,
   type OptionHelpEntry,
 } from '../utils/optionHelp.ts';
-import { APP_GITHUB_URL, APP_VERSION, APP_VERSION_HISTORY } from '../version.ts';
+import { APP_VERSION, APP_VERSION_HISTORY } from '../version.ts';
 
 const SANS_REGULAR_CANDIDATES = [
   '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
@@ -156,8 +156,8 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
       autoFirstPage: true,
       info: {
         Title: `Adresownik v${APP_VERSION} — Pełna instrukcja obsługi`,
-        Author: 'Adresownik (Open-Source OSINT)',
-        Subject: 'Instrukcja obsługi aplikacji Adresownik: Skaner e-mail, Crawler i Rekonesans OSINT',
+        Author: 'Educational OSINT Tool',
+        Subject: 'Instrukcja obsługi aplikacji edukacyjnej: Skaner e-mail, Crawler i Rekonesans OSINT',
         CreationDate: new Date(),
       },
     });
@@ -502,11 +502,14 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
     });
     drawKeyValueTable([
       ['Wersja aplikacji', `v${APP_VERSION} (Open-Source, bez wymaganych kluczy API)`],
-      ['Repozytorium GitHub', APP_GITHUB_URL],
+      [
+        'Przeznaczenie i odpowiedzialność',
+        'Wyłącznie cele edukacyjne, badawcze oraz audyt własnych stron WWW, systemów z pisemną zgodą właściciela lub środowisk laboratoryjnych.',
+      ],
       ['Data wygenerowania PDF', generatedAt],
       [
         'Zakres dokumentacji',
-        'Skaner e-mail (URL, podstrony, subdomeny crt.sh 10–100, weryfikacja MX bez wysyłki, eksport Excel .xlsx / CSV / JSON), 11 ustawień crawlera, 25 modułów rekonesansu OSINT (w tym rachunki IBAN/BDO/e-commerce, komunikatory i zespół, audyt dostarczalności poczty i TLS, chmura/CMS/JS, metadane Office i EXIF/GPS, powiązania Reverse OSINT), porównywarka zmian (Diff), graf powiązań OSINT, wspólny raport PDF, instrukcja uruchomienia lokalnego, wymagania hostingu oraz pełna historia wersji.',
+        'Skaner e-mail (URL, podstrony, subdomeny crt.sh 10–100, weryfikacja MX bez wysyłki, eksport Excel .xlsx / CSV / JSON), 11 ustawień crawlera, 25 modułów rekonesansu OSINT (w tym rachunki IBAN/BDO/e-commerce, komunikatory i zespół, audyt dostarczalności poczty i TLS, chmura/CMS/JS, metadane Office i EXIF/GPS, powiązania Reverse OSINT), porównywarka zmian (Diff), graf powiązań OSINT, wspólny raport PDF, instrukcja uruchomienia lokalnego, wymagania hostingu, klauzula prawna oraz pełna historia wersji.',
       ],
     ]);
 
@@ -560,7 +563,7 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
     drawBulletList([
       {
         lead: 'Panel boczny (Nawigacja)',
-        body: 'Pozwala przełączać się między trzema głównymi widokami: „Skaner strony”, „Rekonesans domeny” oraz „Historia skanowań”. W dolnej części panelu znajdują się ostatnio skanowane domeny, przycisk pobierania tej instrukcji w PDF, link do kodu na GitHubie oraz okno „Opis wersji” z historią zmian.',
+        body: 'Pozwala przełączać się między trzema głównymi widokami: „Skaner strony”, „Rekonesans domeny” oraz „Historia skanowań”. W dolnej części panelu znajdują się ostatnio skanowane domeny, przycisk pobierania tej instrukcji w PDF oraz okno „Opis wersji” z historią zmian i klauzulą edukacyjną.',
       },
       {
         lead: 'Górny pasek narzędziowy',
@@ -754,8 +757,8 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
         body: 'Pobierz i zainstaluj bezpłatne środowisko Node.js 22 LTS (minimum Node.js 20+) ze strony https://nodejs.org. Podczas instalacji (szczególnie w systemie Windows) pozostaw domyślne ustawienia, aby polecenia „node” i „npm” działały w terminalu.',
       },
       {
-        lead: 'Krok 2 — Pobierz kod projektu z GitHuba',
-        body: `Sklonuj repozytorium poleceniem „git clone ${APP_GITHUB_URL}.git” i wejdź do folderu „adresownik”, albo otwórz stronę ${APP_GITHUB_URL} w przeglądarce, kliknij „Code -> Download ZIP” i rozpakuj archiwum na dysku.`,
+        lead: 'Krok 2 — Przygotuj katalog z kodem projektu',
+        body: 'Pobierz lub rozpakuj archiwum z kodem źródłowym projektu na swoim dysku (np. do folderu „adresownik”) i otwórz ten katalog w terminalu.',
       },
       {
         lead: 'Krok 3 — Zainstaluj zależności i uruchom',
@@ -808,6 +811,13 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
       'warn'
     );
 
+    drawSubHeading('Klauzula prawna, cel edukacyjny i wyłączenie odpowiedzialności');
+    drawCallout(
+      'WAŻNE: Wyłącznie do celów edukacyjnych, własnych stron i środowisk laboratoryjnych',
+      'Niniejsza aplikacja została stworzona wyłącznie w celach edukacyjnych, badawczych, szkoleniowych oraz do audytowania własnych stron internetowych, własnej infrastruktury, odizolowanych laboratoriów testowych lub systemów, wobec których użytkownik posiada wyraźną, uprzednią i pisemną zgodę właściciela. Twórca oprogramowania nie zachęca, nie autoryzuje ani nie wspiera skanowania jakichkolwiek cudzych zasobów bez zgody oraz nie ponosi żadnej odpowiedzialności prawnej, karnej, administracyjnej ani cywilnej za sposób wykorzystania narzędzia przez osoby trzecie ani za ewentualne szkody wynikające z jego użycia. Oprogramowanie jest udostępniane w stanie „tak jak jest” (AS IS), bez jakichkolwiek gwarancji. Pełną i wyłączną odpowiedzialność za zgodność swoich działań z obowiązującym prawem (w tym RODO, przepisami o ochronie systemów informatycznych oraz regulaminami witryn) ponosi użytkownik końcowy.',
+      'warn'
+    );
+
     drawSubHeading('Bezpieczeństwo techniczne i zasady odpowiedzialnego użycia');
     drawBulletList([
       {
@@ -816,11 +826,11 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
       },
       {
         lead: 'Wyłącznie źródła publiczne (pasywny OSINT)',
-        body: 'Adresownik nie wykonuje skanowania portów, testów siłowych ani omijania uwierzytelniania. Odczytuje wyłącznie ogólnodostępne strony WWW, standardowe rekordy DNS/TLS oraz otwarte rejestry publiczne.',
+        body: 'Aplikacja nie wykonuje skanowania portów, testów siłowych ani omijania uwierzytelniania. Odczytuje wyłącznie ogólnodostępne strony WWW, standardowe rekordy DNS/TLS oraz otwarte rejestry publiczne.',
       },
       {
         lead: 'Zgodność z RODO i prawem telekomunikacyjnym',
-        body: 'Pamiętaj, że publiczna dostępność adresu e-mail na stronie internetowej nie oznacza automatycznej zgody na wysyłanie niezamówionej informacji handlowej (spam). Korzystaj z zebranych danych wyłącznie w celach zgodnych z prawem (np. research B2B, weryfikacja kontrahenta, dziennikarstwo, audyt własnej domeny).',
+        body: 'Publiczna dostępność adresu e-mail na stronie internetowej nie oznacza automatycznej zgody na wysyłanie niezamówionej informacji handlowej (spam). Korzystaj z narzędzia wyłącznie wobec własnych domen, środowisk laboratoryjnych lub za wyraźną zgodą uprawnionego podmiotu.',
       },
     ]);
 
@@ -943,10 +953,15 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
         .font(FONT_SANS)
         .fontSize(7.5)
         .fillColor(C.slate500)
-        .text(`Adresownik Open-Source · ${APP_GITHUB_URL}`, MARGIN_X, footerY, {
-          width: pw - MARGIN_X * 2 - 90,
-          lineBreak: false,
-        });
+        .text(
+          `Instrukcja obsługi v${APP_VERSION} · Wyłącznie do celów edukacyjnych i własnych zasobów`,
+          MARGIN_X,
+          footerY,
+          {
+            width: pw - MARGIN_X * 2 - 90,
+            lineBreak: false,
+          }
+        );
 
       doc
         .font(FONT_MONO)

@@ -41,7 +41,8 @@ async function fetchJsonWithTimeout(
       signal: controller.signal,
       headers: {
         Accept: 'application/json, application/rdap+json',
-        'User-Agent': 'AdresownikRecon/1.2 (+https://adresownik.local/bot)',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         ...(options.headers || {}),
       },
     });
@@ -541,7 +542,10 @@ export async function inspectCtSubdomains(
             `https://api.hackertarget.com/hostsearch/?q=${encodeURIComponent(domain)}`,
             {
               signal: controller.signal,
-              headers: { 'User-Agent': 'AdresownikRecon/1.2 (+https://adresownik.local/bot)' },
+              headers: {
+                'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+              },
             }
           );
           if (!res.ok) return [] as string[];

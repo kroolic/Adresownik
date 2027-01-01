@@ -2,7 +2,17 @@
 
 **Adresownik** to otwarte narzędzie (open-source) do automatycznego wyszukiwania publicznych adresów e-mail wraz z dopasowaniem nazw adresatów oraz do przeprowadzania **pasywnego rekonesansu OSINT domen internetowych** — całkowicie **bez płatnych kluczy API** i z możliwością wygenerowania kompletnego raportu **PDF** z opisem znaczenia każdej wykrytej informacji.
 
-> **Wersja:** `1.10.2` · **Repozytorium:** https://github.com/kroolic/adresownik · **Stack:** React 19, TypeScript, Vite, Tailwind CSS, Node.js, Express, PDFKit, write-excel-file (`.xlsx`)
+> **Wersja:** `1.10.3` · **Stack:** React 19, TypeScript, Vite, Tailwind CSS, Node.js, Express, PDFKit, write-excel-file (`.xlsx`)
+
+---
+
+## ⚠️ Ważna informacja prawna — wyłącznie cele edukacyjne i własne zasoby (Disclaimer)
+
+**Niniejsza aplikacja została stworzona wyłącznie w celach edukacyjnych, badawczych, szkoleniowych oraz do testowania i audytowania własnych stron internetowych, własnej infrastruktury lub odizolowanych środowisk laboratoryjnych** (ewentualnie systemów, wobec których użytkownik posiada uprzednią, wyraźną i pisemną zgodę ich właściciela).
+
+- **Wyłączenie odpowiedzialności twórcy:** Twórca oprogramowania nie zachęca, nie autoryzuje ani nie wspiera skanowania cudzych witryn bez zgody oraz **nie ponosi żadnej odpowiedzialności prawnej, karnej, administracyjnej ani cywilnej** za sposób wykorzystania tej aplikacji przez osoby trzecie ani za jakiekolwiek szkody, blokady lub roszczenia wynikające z jej użycia.
+- **Wyłączna odpowiedzialność użytkownika:** Pełną odpowiedzialność za zgodność podejmowanych działań z obowiązującym prawem (w tym RODO/GDPR, przepisami o ochronie systemów informatycznych, prawem telekomunikacyjnym oraz regulaminami witryn) ponosi wyłącznie użytkownik końcowy.
+- **Brak gwarancji („AS IS”):** Oprogramowanie jest udostępniane w stanie „tak jak jest”, bez jakichkolwiek gwarancji co do dokładności, kompletności lub przydatności do określonego celu.
 
 ---
 
@@ -70,13 +80,11 @@ To najprostszy, darmowy i najbardziej prywatny sposób korzystania z aplikacji �
    npm -v
    ```
 
-### Krok 2 — Pobierz kod projektu
-- **Przez Git:**
+### Krok 2 — Przygotuj katalog z kodem projektu
+- Pobierz kod źródłowy projektu (np. klonując repozytorium lub rozpakowując archiwum ZIP) i przejdź w terminalu do folderu projektu:
   ```bash
-  git clone https://github.com/kroolic/adresownik.git
   cd adresownik
   ```
-- **Bez Gita:** wejdź na https://github.com/kroolic/adresownik, kliknij zielony przycisk **Code → Download ZIP**, rozpakuj archiwum i otwórz terminal wewnątrz rozpakowanego folderu.
 
 ### Krok 3 — Zainstaluj zależności i uruchom aplikację
 ```bash
@@ -145,7 +153,6 @@ Skopiuj `.env.example` do `.env` i dostosuj według potrzeb:
 | `PORT` | `3000` | Port, na którym nasłuchuje serwer Express |
 | `NODE_ENV` | `development` | Ustaw `production` na serwerze produkcyjnym |
 | `BASE_PATH` | `/adresownik` | Ścieżka podkatalogu na hostingu (domyślnie `/adresownik`; ustaw `/` dla domeny głównej) |
-| `VITE_GITHUB_URL` | `https://github.com/kroolic/adresownik` | Adres repozytorium wyświetlany w opisie aplikacji (wczytywany podczas `npm run build`) |
 
 ---
 
@@ -253,15 +260,16 @@ Frontend budowany jest ze ścieżkami względnymi (`base: './'`), a ścieżka AP
 
 ---
 
-## Bezpieczeństwo i odpowiedzialne użycie
+## Bezpieczeństwo, przeznaczenie edukacyjne i wyłączenie odpowiedzialności
 
-- Narzędzie analizuje **wyłącznie publicznie dostępne zasoby** (OSINT / dane jawne).
-- Każde żądanie wychodzące po stronie serwera przechodzi przez walidację hosta i DNS (blokada adresów lokalnych, prywatnych i metadanych chmurowych na każdym przekierowaniu), posiada limity czasu, limity rozmiaru pobieranych odpowiedzi oraz limit zapytań per IP.
-- Historia skanowań jest przechowywana wyłącznie lokalnie w przeglądarce użytkownika (`localStorage`) — serwer nie gromadzi bazy danych skanowanych stron.
-- Korzystaj z narzędzia zgodnie z prawem (w tym RODO) oraz regulaminami analizowanych witryn.
+- **Wyłącznie cele edukacyjne i uprawnione testy:** Aplikacja przeznaczona jest wyłącznie do nauki zasad bezpieczeństwa aplikacji WWW (OSINT / hardening), audytu własnych domen oraz pracy w środowiskach laboratoryjnych (lub za wyraźną pisemną zgodą właściciela badanego zasobu).
+- **Brak odpowiedzialności twórcy:** Korzystasz z oprogramowania wyłącznie na własną odpowiedzialność. Twórca nie ponosi odpowiedzialności za jakiekolwiek nieuprawnione lub niezgodne z prawem wykorzystanie aplikacji przez użytkowników końcowych.
+- **Tylko publiczne zasoby i ochrona SSRF:** Narzędzie analizuje wyłącznie publicznie dostępne zasoby; każde żądanie wychodzące po stronie serwera przechodzi przez walidację hosta i DNS (blokada adresów lokalnych, prywatnych i metadanych chmurowych na każdym przekierowaniu), posiada limity czasu, limity rozmiaru odpowiedzi oraz limit zapytań per IP.
+- **Prywatność:** Historia skanowań jest przechowywana wyłącznie lokalnie w przeglądarce użytkownika (`localStorage`) — serwer nie gromadzi bazy danych skanowanych stron.
+- **Zgodność z prawem:** Pamiętaj, że publiczna dostępność adresu e-mail nie oznacza zgody na wysyłanie niezamówionej informacji handlowej (spam). Użytkownik jest zobowiązany do przestrzegania RODO oraz lokalnych przepisów prawa.
 
 ---
 
 ## Licencja
 
-Projekt udostępniany na licencji otwartego oprogramowania (np. **MIT** — dodaj plik `LICENSE` w repozytorium GitHub według wybranej licencji).
+Projekt udostępniany na licencji otwartego oprogramowania typu **MIT** („AS IS”, bez jakichkolwiek gwarancji i bez odpowiedzialności twórcy za sposób wykorzystania przez osoby trzecie).

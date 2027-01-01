@@ -30,10 +30,17 @@ export function loadCrawlerConfig(): CrawlerConfig {
     if (!raw) return { ...DEFAULT_CRAWLER_CONFIG };
     const parsed = JSON.parse(raw) as Partial<CrawlerConfig>;
     if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_CRAWLER_CONFIG };
-    return {
+    const merged: CrawlerConfig = {
       ...DEFAULT_CRAWLER_CONFIG,
       ...parsed,
     };
+    if (
+      typeof merged.userAgent === 'string' &&
+      /adresownik/i.test(merged.userAgent)
+    ) {
+      merged.userAgent = DEFAULT_CRAWLER_CONFIG.userAgent;
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_CRAWLER_CONFIG };
   }

@@ -10,7 +10,8 @@ const HARD_MAX_READ_TIMEOUT_MS = 20_000;
 const MAX_RETRY_WAIT_MS = 15_000;
 const MAX_BACKOFF_RETRIES = 2;
 
-const DEFAULT_FALLBACK_UA = 'AdresownikBot/1.0 (+https://adresownik.local/bot)';
+const DEFAULT_FALLBACK_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const BLOCKED_HOSTNAMES = new Set([
   'localhost',

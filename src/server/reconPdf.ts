@@ -3,7 +3,7 @@ import PDFDocument from 'pdfkit';
 import type { DomainReconResult, ExtractedContact } from '../types.ts';
 import { labelCategory, labelVerificationStatus } from '../utils/export.ts';
 import { RECON_DESCRIPTIONS } from '../utils/reconDescriptions.ts';
-import { APP_GITHUB_URL, APP_VERSION } from '../version.ts';
+import { APP_VERSION } from '../version.ts';
 import { drawAdresownikLogo } from './manualPdf.ts';
 
 const SANS_REGULAR_CANDIDATES = [
@@ -134,7 +134,7 @@ export async function generateReconPdfBuffer(
           attachedContacts.length > 0
             ? `Wspólny raport OSINT + kontakty e-mail — ${safeStr(result.hostname, 100) || 'Domena'}`
             : `Raport rekonesansu domeny — ${safeStr(result.hostname, 100) || 'Domena'}`,
-        Author: 'Adresownik',
+        Author: 'Educational OSINT Audit Tool',
         Subject:
           attachedContacts.length > 0
             ? 'Pasywny rekonesans domeny (OSINT) i wykaz kontaktów e-mail'
@@ -2543,10 +2543,15 @@ export async function generateReconPdfBuffer(
         .font(FONT_SANS)
         .fontSize(7.2)
         .fillColor(C.slate500)
-        .text(`Adresownik v${APP_VERSION} · ${hostname} · ${APP_GITHUB_URL}`, leftX, footerY, {
-          width: pageWidth * 0.76,
-          lineBreak: false,
-        });
+        .text(
+          `Raport audytowy v${APP_VERSION} · ${hostname} · Wyłącznie do celów edukacyjnych i własnych zasobów`,
+          leftX,
+          footerY,
+          {
+            width: pageWidth * 0.76,
+            lineBreak: false,
+          }
+        );
 
       doc
         .font(FONT_MONO)

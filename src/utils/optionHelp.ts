@@ -328,12 +328,12 @@ export const CRAWLER_OPTION_HELP: Record<string, CrawlerOptionHelpItem> = {
   },
   ua: {
     key: 'ua',
-    label: 'Przejrzysty i konfigurowalny User-Agent',
+    label: 'Konfigurowalny nagłówek User-Agent',
     summary:
-      'Wysyła konfigurowalny nagłówek HTTP User-Agent identyfikujący bota (np. nazwę projektu lub kontakt dla administratorów).',
+      'Wysyła standardowy, neutralny nagłówek HTTP User-Agent przeglądarki lub własny identyfikator zdefiniowany przez użytkownika.',
     details:
-      'Przejrzysty identyfikator ułatwia administratorom rozpoznanie legalnego ruchu. Po wyłączeniu używany jest domyślny nagłówek AdresownikBot/1.0.',
-    tip: 'Niektóre serwery blokują nieznane nazwy botów — w razie potrzeby możesz tu dostosować identyfikator.',
+      'Domyślnie używany jest neutralny nagłówek przeglądarki bez ujawniania nazwy narzędzia. W razie potrzeby możesz wpisać tu własny User-Agent dla testowanego laboratorium.',
+    tip: 'Pozostaw domyślny neutralny nagłówek przeglądarki dla najlepszej kompatybilności z serwerami WWW.',
   },
   compression: {
     key: 'compression',

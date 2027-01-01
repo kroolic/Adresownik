@@ -1691,7 +1691,7 @@ export async function runWebsiteExtraction(
 
   const effectiveUserAgent = config.customUserAgentEnabled
     ? config.userAgent
-    : 'AdresownikBot/1.0 (+https://adresownik.local/bot)';
+    : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
   const cookieJar = config.cookieJarEnabled ? new SessionCookieJar() : null;
 

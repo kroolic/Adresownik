@@ -1,19 +1,18 @@
 import {
   BookOpen,
   Clock,
-  Code2,
-  ExternalLink,
   Globe,
   Info,
   Loader2,
   Radar,
+  ShieldAlert,
   Trash2,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { SavedScanRecord } from '../types.ts';
 import { formatDateTimePl, formatHost } from '../utils/export.ts';
-import { APP_GITHUB_URL, APP_VERSION, APP_VERSION_HISTORY } from '../version.ts';
+import { APP_VERSION, APP_VERSION_HISTORY } from '../version.ts';
 import { AppLogo } from './AppLogo.tsx';
 
 export type ActiveView = 'scanner' | 'recon' | 'history';
@@ -213,17 +212,6 @@ export function Sidebar({
 
         <div className="px-1 space-y-1.5">
           <div className="text-xs text-slate-500">Dane zapisywane lokalnie w przeglądarce</div>
-          <a
-            href={APP_GITHUB_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-blue-700 transition-colors max-w-full"
-            title={APP_GITHUB_URL}
-          >
-            <Code2 className="w-3.5 h-3.5 shrink-0 text-slate-500" />
-            <span className="truncate">Open-Source · GitHub</span>
-            <ExternalLink className="w-3 h-3 shrink-0 text-slate-400" />
-          </a>
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-mono tabular-nums text-slate-600">Wersja {APP_VERSION}</span>
             <button
@@ -298,11 +286,11 @@ export function Sidebar({
             </div>
 
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
-              <div className="p-3.5 rounded-lg bg-blue-50/50 border border-blue-200/70 text-xs text-slate-700 leading-relaxed space-y-2">
+              <div className="p-3.5 rounded-lg bg-amber-50/70 border border-amber-200/80 text-xs text-slate-700 leading-relaxed space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-semibold text-slate-900 flex items-center gap-1.5">
-                    <Code2 className="w-3.5 h-3.5 text-blue-700" />
-                    <span>Projekt Open-Source (GitHub)</span>
+                    <ShieldAlert className="w-3.5 h-3.5 text-amber-700" />
+                    <span>Wyłącznie do celów edukacyjnych i własnych zasobów</span>
                   </div>
                   <button
                     type="button"
@@ -319,18 +307,11 @@ export function Sidebar({
                   </button>
                 </div>
                 <p>
-                  Adresownik jest udostępniany jako otwarte oprogramowanie (OSINT i ekstrakcja
-                  publicznych danych kontaktowych). Kod źródłowy projektu:
+                  Aplikacja została przygotowana wyłącznie do celów edukacyjnych, badawczych oraz
+                  audytu własnych stron internetowych i środowisk laboratoryjnych (lub zasobów z
+                  wyraźną pisemną zgodą ich właściciela). Twórca nie ponosi odpowiedzialności za
+                  nieuprawnione użycie narzędzia — pełną odpowiedzialność prawną ponosi użytkownik.
                 </p>
-                <a
-                  href={APP_GITHUB_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 font-mono text-[12px] font-medium text-blue-700 hover:text-blue-900 hover:underline break-all"
-                >
-                  <span>{APP_GITHUB_URL}</span>
-                  <ExternalLink className="w-3 h-3 shrink-0" />
-                </a>
               </div>
 
               <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed space-y-1">
