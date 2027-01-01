@@ -9,10 +9,12 @@ import {
   runWebsiteExtraction,
   sanitizeCrawlerConfig,
 } from './src/server/extractor.ts';
+import { generateManualPdfBuffer } from './src/server/manualPdf.ts';
 import { runDomainRecon, runManualRecon, sanitizeReconConfig } from './src/server/recon.ts';
 import { generateReconPdfBuffer, sanitizePdfFilenameHost } from './src/server/reconPdf.ts';
 import { SafeFetchError } from './src/server/safeFetch.ts';
 import { inspectSiteWellKnownFile } from './src/server/siteFiles.ts';
+import { APP_VERSION } from './src/version.ts';
 import type {
   CrawlerConfig,
   DomainReconResult,
@@ -85,7 +87,10 @@ function parseUrlList(raw: unknown, maxItems: number): string[] {
 
 async function startServer() {
   const app = express();
-  const basePath = normalizeBasePath(process.env.BASE_PATH);
+  const basePath =
+    process.env.BASE_PATH !== undefined
+      ? normalizeBasePath(process.env.BASE_PATH)
+      : '/adresownik';
   const apiRouter = express.Router();
 
   app.set('trust proxy', 1);
@@ -516,6 +521,32 @@ async function startServer() {
     } catch {
       res.status(500).json({
         error: 'Nie udało się wygenerować raportu PDF. Spróbuj ponownie.',
+      });
+    }
+  });
+
+  apiRouter.get('/manual-pdf', async (req, res) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (isRateLimited(clientIp)) {
+      res.status(429).json({
+        error: 'Zbyt wiele zapytań w krótkim czasie. Odczekaj chwilę i spróbuj ponownie.',
+      });
+      return;
+    }
+
+    try {
+      const pdfBuffer = await generateManualPdfBuffer();
+      const safeVer = APP_VERSION.replace(/[^0-9.a-zA-Z-]/g, '') || 'latest';
+      const filename = `adresownik-instrukcja-obslugi-v${safeVer}.pdf`;
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(pdfBuffer);
+    } catch {
+      res.status(500).json({
+        error: 'Nie udało się wygenerować instrukcji obsługi PDF. Spróbuj ponownie.',
       });
     }
   });

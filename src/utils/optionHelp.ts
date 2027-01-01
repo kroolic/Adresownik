@@ -1,0 +1,305 @@
+import type { ReconConfig } from '../types.ts';
+
+export interface OptionHelpEntry {
+  title: string;
+  description: string;
+  details?: string;
+  tip?: string;
+}
+
+export const SCANNER_OPTION_HELP = {
+  crawlSubpages: {
+    title: 'Przeszukaj podstrony (partiami po 5)',
+    description:
+      'Po przeanalizowaniu strony głównej skaner podąża za wewnętrznymi linkami tej samej domeny (priorytetowo: Kontakt, Zespół, Redakcja, Zarząd, O nas) i wyciąga z nich adresy e-mail wraz z nazwiskami i stanowiskami.',
+    details:
+      'Podstrony pobierane są równolegle partiami (domyślnie po 5 na raz) z paskiem postępu na żywo. Możesz ustawić limit do 1000 podstron na jedno uruchomienie i w dowolnej chwili zatrzymać skanowanie bez utraty zebranych kontaktów.',
+    tip: 'Wyłącz tę opcję, jeśli interesuje Cię wyłącznie jedna konkretna strona (np. wklejony bezpośredni link do zakładki /kontakt).',
+  },
+  scanCtSubdomains: {
+    title: 'Pobieraj e-maile z subdomen (crt.sh)',
+    description:
+      'Automatycznie odpytuje publiczne logi Certificate Transparency (crt.sh / CertSpotter) dla badanej domeny, wybiera aktywne subdomeny WWW i wyciąga z nich adresy e-mail.',
+    details:
+      'System odfiltrowuje techniczne subdomeny pocztowe i sieciowe (np. smtp, ns, cdn), sprawdza wybraną przez Ciebie liczbę najbardziej obiecujących subdomen (gotowe progi: 10, 20, 50, 100 lub dowolna własna wartość od 1 do 100) oraz do 2 ich najważniejszych podstron kontaktowych. Każdy adres z subdomeny ma w tabeli wyraźnie wskazaną źródłową subdomenę.',
+    tip: 'Wyłącz, jeśli chcesz skanować wyłącznie główny adres witryny bez sprawdzania powiązanych subdomen organizacji.',
+  },
+  skipVisited: {
+    title: 'Pomijaj już przeskanowane podstrony',
+    description:
+      'Zapamiętuje w przeglądarce adresy odwiedzone podczas poprzednich skanowań tej samej domeny i przy kolejnym uruchomieniu pobiera wyłącznie nowe, nieodwiedzone podstrony.',
+    details:
+      'Dzięki temu możesz skanować duże serwisy etapami (np. po 30 lub 100 podstron), a nowe kontakty są automatycznie dopisywane do istniejącej listy bez duplikatów.',
+    tip: 'Odznacz lub kliknij „Skanuj od zera”, jeśli strona została zaktualizowana i chcesz ponownie sprawdzić już odwiedzone adresy.',
+  },
+} satisfies Record<string, OptionHelpEntry>;
+
+export const RECON_TOGGLE_HELP = {
+  crawlSubpages: {
+    title: 'Przeszukaj podstrony (partiami)',
+    description:
+      'Rozszerza pasywny rekonesans poza stronę główną o podstrony prawne, kontaktowe i informacyjne tej samej domeny (do 1000 stron w serii).',
+    details:
+      'Priorytetowo analizuje ścieżki takie jak /kontakt, /polityka-prywatnosci, /rodo, /regulamin, /o-nas i /dane-firmy, gdzie najczęściej publikowane są numery NIP, REGON, KRS, telefony, adresy siedziby oraz linki do dokumentów PDF.',
+    tip: 'Wyłącz, jeśli potrzebujesz błyskawicznego audytu wyłącznie infrastruktury (DNS, TLS, RDAP, IP/ASN) i strony głównej.',
+  },
+  skipVisited: {
+    title: 'Pomijaj już przeskanowane podstrony',
+    description:
+      'Przy ponownym rekonesansie tej samej domeny pomija już sprawdzone podstrony i przechodzi od razu do kolejnej partii adresów z kolejki.',
+    details:
+      'Nowo wykryte telefony, identyfikatory NIP/REGON/KRS oraz wpisy rejestrów są łączone z dotychczasowym raportem domeny bez ponownego uruchamiania już wykonanych zapytań zewnętrznych.',
+    tip: 'Odznacz lub użyj „Skanuj od zera”, aby odświeżyć wszystkie moduły oraz ponownie pobrać wcześniej sprawdzone podstrony.',
+  },
+  manualCheckRegistries: {
+    title: 'Automatyczne sprawdzenie NIP / KRS / VAT-EU w rejestrach',
+    description:
+      'Po wykryciu identyfikatorów firmowych we wklejonym tekście lub kodzie HTML automatycznie odpytuje bezkluczowe rejestry publiczne: Białą Listę VAT MF, otwarte API KRS oraz unijny system EU VIES.',
+    details:
+      'Pozwala w kilka sekund uzyskać oficjalną nazwę podmiotu, status podatnika VAT, adres siedziby, reprezentantów/zarząd, główny kod PKD i kapitał zakładowy — nawet gdy sama strona WWW blokuje automatyczne roboty (Cloudflare/WAF).',
+    tip: 'Wyłącz, jeśli chcesz jedynie szybko wyciągnąć surowe numery telefonów i NIP z tekstu bez wykonywania zapytań do rejestrów.',
+  },
+} satisfies Record<string, OptionHelpEntry>;
+
+export const RECON_MODULE_HELP: Record<keyof ReconConfig, OptionHelpEntry> = {
+  screenshot: {
+    title: 'Miniaturka strony głównej',
+    description:
+      'Pobiera wizualny podgląd (zrzut ekranu) strony głównej lub obrazek OpenGraph (og:image) i osadza go zarówno na górze raportu w aplikacji, jak i na pierwszej stronie eksportowanego PDF.',
+    details:
+      'Ułatwia błyskawiczną identyfikację witryny w archiwum raportów oraz sprawdzenie, czy pod domeną działa realna strona firmowa, strona zaparkowana czy komunikat blokady.',
+    tip: 'Wyłączenie skraca czas skanowania o 2–5 sekund i zmniejsza rozmiar wynikowego pliku PDF.',
+  },
+  business: {
+    title: 'Dane firmowe, kontakt i metadane',
+    description:
+      'Ekstrahuje ze strony głównej oraz podstron prawnych i kontaktowych numery telefonów, adresy siedziby, godziny otwarcia, NIP, REGON, KRS, VAT-EU, profile społecznościowe, kanały RSS/Atom, OpenGraph i Schema.org JSON-LD.',
+    details:
+      'Rozpoznaje polskie i międzynarodowe zapisy telefonów (z myślnikami, spacjami, nawiasami) z odfiltrowaniem fałszywych trafień (np. numerów kont bankowych, dat czy IP) oraz weryfikuje sumy kontrolne NIP.',
+    tip: 'Pozostaw włączone, jeśli chcesz automatycznie zasilać moduł rejestrów publicznych (VAT / KRS / VIES).',
+  },
+  registries: {
+    title: 'Publiczne rejestry firmowe (VAT / KRS / VIES)',
+    description:
+      'Automatycznie weryfikuje wykryte identyfikatory NIP, REGON, KRS i VAT-EU w oficjalnych, darmowych bazach bez wymagania klucza API.',
+    details:
+      'Sprawdza Białą Listę VAT Ministerstwa Finansów (status czynnego podatnika VAT, liczba rachunków, reprezentanci), otwarte API KRS (zarząd, PKD, kapitał zakładowy, forma prawna) oraz system EU VIES (aktywność VAT-UE). Generuje też gotowe skróty do wyszukiwarek CEIDG i GUS REGON.',
+    tip: 'Wymaga włączonego modułu „Dane firmowe” (skąd pobierane są NIP/REGON/KRS) lub wklejenia danych w trybie ręcznym.',
+  },
+  emailIntel: {
+    title: 'Analiza e-maili, Gravatar, PGP i DKIM/MTA-STS',
+    description:
+      'Bada znalezione na stronie adresy e-mail oraz zaawansowane zabezpieczenia poczty domeny.',
+    details:
+      'Wykrywa schemat firmowych adresów (np. imie.nazwisko@domena.pl), obce domeny używane w kontaktach, publiczne profile Gravatar, klucze szyfrowania OpenPGP (WKD oraz keys.openpgp.org), 16 popularnych selektorów DKIM, politykę wymuszania szyfrowania MTA-STS oraz raportowanie TLS-RPT.',
+    tip: 'Świetne do oceny higieny poczty i powiązań osobowych/organizacyjnych bez aktywnego odpytywania skrzynek.',
+  },
+  saasAndTracking: {
+    title: 'Ekosystem SaaS (SPF/TXT), ID śledzące, SSO i Favicon',
+    description:
+      'Identyfikuje zewnętrzne narzędzia biznesowe, chmurowe i marketingowe używane przez właściciela domeny.',
+    details:
+      'Rekurencyjnie rozwija rekordy SPF i weryfikacyjne wpisy DNS TXT (wykrywając np. Google Workspace, Microsoft 365, HubSpot, Mailchimp, Atlassian, Zendesk), wyciąga identyfikatory GTM, GA4, Google Ads, Meta Pixel, Clarity i Hotjar, sprawdza OpenID Connect SSO, pliki llms.txt i gpc.json oraz oblicza hashe Favicon (SHA-256 i MurmurHash3 używany m.in. w Shodan).',
+    tip: 'Wspólne ID analityczne lub identyczny hash Favicon pozwalają w OSINT powiązać ze sobą różne domeny tego samego właściciela.',
+  },
+  documentMeta: {
+    title: 'Metadane publicznych dokumentów PDF',
+    description:
+      'Pobiera nagłówki i metadane publicznych plików PDF linkowanych na stronie (np. regulaminów, cenników, katalogów, formularzy RODO).',
+    details:
+      'Odczytuje zapisane wewnątrz pliku pola: Autor, Program tworzący (np. Microsoft Word, Adobe InDesign, LibreOffice), Producent, Tytuł oraz daty utworzenia i modyfikacji — często ujawniające oprogramowanie lub nazwiska osób przygotowujących dokumenty.',
+    tip: 'Analizuje wyłącznie niewielki, bezpieczny limit publicznych PDF-ów z tej samej domeny.',
+  },
+  reputation: {
+    title: 'Reputacja DNSBL i rejestr GLEIF (LEI)',
+    description:
+      'Sprawdza reputację adresu IP i domeny na publicznych listach blokad antyspamowych (DNSBL) oraz wyszukuje globalny kod podmiotu prawnego LEI w bazie GLEIF.',
+    details:
+      'Listy DNSBL (np. Spamhaus, SORBS, SURBL) sygnalizują, czy dany serwer lub domena były zgłaszane za spam/nadużycia. Rejestr GLEIF ujawnia zweryfikowany status prawny większych spółek działających na rynkach finansowych i międzynarodowych.',
+    tip: 'Wpis na liście DNSBL przy współdzielonym hostingu może dotyczyć sąsiedniej strony na tym samym IP — zawsze zestawiaj wynik z sekcją Sieć IP/ASN.',
+  },
+  publicFiles: {
+    title: 'Standardowe pliki publiczne',
+    description:
+      'Sprawdza obecność i pobiera podgląd 6 ustandaryzowanych plików technicznych w katalogu głównym i /.well-known/.',
+    details:
+      'Obejmuje: robots.txt (reguły indeksowania i ukryte ścieżki), security.txt (kontakt bezpieczeństwa RFC 9116), sitemap.xml (mapa podstron i liczba URL-i), humans.txt (autorzy strony), ads.txt (autoryzowani sprzedawcy reklam) oraz manifest.json (konfiguracja PWA).',
+    tip: 'W treści robots.txt i sitemap.xml często można odkryć panele, podstrony archiwalne lub strukturę całego serwisu.',
+  },
+  httpAndTech: {
+    title: 'Nagłówki HTTP, technologie i ciasteczka',
+    description:
+      'Przeprowadza pasywny audyt odpowiedzi serwera HTTP, zabezpieczeń przeglądarkowych oraz stosu technologicznego witryny.',
+    details:
+      'Śledzi łańcuch przekierowań, wypisuje nagłówki serwera (Server, X-Powered-By), ocenia obecność 6 kluczowych nagłówków bezpieczeństwa (HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy), rozpoznaje CMS/frameworki/CDN oraz sprawdza flagi bezpieczeństwa ciasteczek (HttpOnly, Secure, SameSite).',
+    tip: 'Przydatne zarówno w rekonesansie technologicznym, jak i szybkim przeglądzie higieny bezpieczeństwa strony.',
+  },
+  dns: {
+    title: 'Rekordy DNS i poczta',
+    description:
+      'Pobiera komplet kluczowych rekordów strefy DNS dla badanej domeny i analizuje konfigurację poczty.',
+    details:
+      'Sprawdza rekordy A (IPv4), AAAA (IPv6), CNAME, MX (wraz z automatycznym rozpoznaniem operatora poczty), NS (serwery nazw), TXT, polityki anty-spoofingowe SPF i DMARC oraz rekordy CAA ograniczające uprawnionych wystawców certyfikatów SSL.',
+    tip: 'Brak SPF/DMARC lub polityka p=none wskazuje na słabszą ochronę domeny przed podszywaniem się w e-mailach.',
+  },
+  tls: {
+    title: 'Certyfikat SSL/TLS i domeny SAN',
+    description:
+      'Łączy się bezpośrednio przez TLS z portem 443 i odczytuje szczegółowe parametry certyfikatu szyfrowania.',
+    details:
+      'Pokazuje wystawcę (CA), organizację w polu Subject, protokół TLS i szyfr, daty ważności (dni do wygaśnięcia), odcisk SHA-256 oraz pełną listę alternatywnych nazw domen (SAN) objętych tym samym certyfikatem.',
+    tip: 'Lista SAN w certyfikacie często ujawnia inne domeny i subdomeny należące do tego samego podmiotu lub utrzymywane na tej samej infrastrukturze.',
+  },
+  rdapDomain: {
+    title: 'RDAP / WHOIS domeny',
+    description:
+      'Odpytuje autorytatywny serwer RDAP (nowoczesny następca WHOIS) rejestru właściwego dla rozszerzenia domeny (np. NASK dla .pl, Verisign dla .com, EURid dla .eu).',
+    details:
+      'Zwraca nazwę rejestratora, datę pierwotnej rejestracji, ostatniej aktualizacji i wygaśnięcia domeny, serwery nazw (NS), statusy domenowe (np. clientTransferProhibited) oraz stan podpisu DNSSEC.',
+    tip: 'Data rejestracji domeny pomaga ocenić wiarygodność i staż witryny (np. świeżo zarejestrowane domeny wymagają większej ostrożności).',
+  },
+  network: {
+    title: 'Sieć IP, ASN i Reverse DNS (PTR)',
+    description:
+      'Identyfikuje operatora infrastruktury sieciowej, na której utrzymywana jest badana domena.',
+    details:
+      'Ustala główny adres IP, rekordy odwrotnego DNS (PTR — często ujawniające nazwę firmy hostingowej), numer systemu autonomicznego ASN, nazwę organizacji sieciowej, prefiks BGP/CIDR, kraj oraz rejestr regionalny (np. RIPE NCC).',
+    tip: 'Pozwala odróżnić własną infrastrukturę firmy od chmury (AWS, Azure, GCP), CDN (Cloudflare) czy popularnych polskich hostingów współdzielonych.',
+  },
+  ctSubdomains: {
+    title: 'Subdomeny (Certificate Transparency)',
+    description:
+      'Pasywnie wyszukuje historyczne i aktualne subdomeny, dla których kiedykolwiek wystawiono publiczny certyfikat SSL/TLS.',
+    details:
+      'Korzysta z publicznych logów Certificate Transparency (CertSpotter oraz crt.sh) bez wysyłania żadnych zapytań bezpośrednio do subdomen. Pokazuje liczbę certyfikatów, daty pierwszego i najnowszego wpisu oraz filtrowaną listę unikalnych nazw hostów.',
+    tip: 'Wykryte subdomeny mogą wskazywać na dodatkowe usługi firmy (sklep, poczta, portal klienta, środowiska testowe, API).',
+  },
+  wayback: {
+    title: 'Historia witryny (Wayback Machine)',
+    description:
+      'Sprawdza w archiwum Internet Archive (web.archive.org), od kiedy witryna jest zarchiwizowana i kiedy wykonano jej najnowszą kopię.',
+    details:
+      'Udostępnia bezpośrednie linki do najstarszej migawki, najnowszej migawki oraz pełnego kalendarza zmian historycznych witryny.',
+    tip: 'W starych migawkach często znajdują się historyczne dane właściciela, dawne numery telefonów lub wcześniejsze przeznaczenie domeny.',
+  },
+  ecosystem: {
+    title: 'Aplikacje mobilne, zasoby trzecie i BIMI',
+    description:
+      'Mapuje powiązania witryny z aplikacjami mobilnymi, zewnętrznymi dostawcami skryptów oraz zweryfikowanym logo w poczcie (BIMI).',
+    details:
+      'Sprawdza pliki /.well-known/apple-app-site-association (identyfikatory aplikacji iOS) oraz /.well-known/assetlinks.json (pakiety Android), kataloguje zewnętrzne domeny trzecie ładowane w kodzie HTML (CDN, analityka, czaty, płatności) oraz rekord DNS BIMI (Brand Indicators for Message Identification).',
+    tip: 'Ujawnia ekosystem technologiczny marki poza samą stroną WWW — w tym oficjalne aplikacje mobilne i zintegrowane bramki płatności.',
+  },
+};
+
+export interface CrawlerOptionHelpItem {
+  key: string;
+  label: string;
+  summary: string;
+  details: string;
+  tip: string;
+}
+
+export const CRAWLER_OPTION_HELP: Record<string, CrawlerOptionHelpItem> = {
+  robots: {
+    key: 'robots',
+    label: 'Parser pliku robots.txt',
+    summary:
+      'Pobiera i cachuje plik /robots.txt (na 15 minut) zgodnie ze standardem RFC 9309, automatycznie respektując reguły Disallow, Allow oraz Crawl-delay.',
+    details:
+      'Sprawdza dyrektywy dopasowane do nazwy bota lub ogólnej sekcji „*”. Jeśli administrator zdefiniował opóźnienie Crawl-delay, crawler sam dostosowuje tempo zapytań i omija zabronione ścieżki.',
+    tip: 'Zalecane pozostawienie włączonej opcji dla pełnej zgodności ze standardami sieciowymi.',
+  },
+  ratelimit: {
+    key: 'ratelimit',
+    label: 'Rate Limiter (per domena) i równoległość',
+    summary:
+      'Ogranicza tempo wysyłania żądań do jednego serwera oraz maksymalną liczbę jednoczesnych połączeń (1–5).',
+    details:
+      'Parametr „Odstęp (ms)” określa minimalną przerwę między kolejnymi partiami zapytań (150–5000 ms), a „Równoległość” steruje liczbą równolegle pobieranych podstron.',
+    tip: 'Dla mniejszych serwerów ustaw 1–2 połączenia i odstęp 1000–2000 ms, aby uniknąć przeciążenia i blokad HTTP 429.',
+  },
+  backoff: {
+    key: 'backoff',
+    label: 'Obsługa 429 i 503 (Exponential Backoff + Retry-After)',
+    summary:
+      'Automatycznie ponawia żądania po odpowiedziach 429 Too Many Requests oraz 503 Service Unavailable z poszanowaniem nagłówka Retry-After.',
+    details:
+      'Gdy serwer chwilowo prosi o zwolnienie, crawler odczytuje nagłówek Retry-After lub wykładniczo wydłuża czas oczekiwania przed kolejną próbą (maksymalnie 2 ponowienia na adres).',
+    tip: 'Wyłączenie przyspiesza skanowanie, ale powoduje natychmiastowe pomijanie chwilowo przeciążonych podstron.',
+  },
+  breaker: {
+    key: 'breaker',
+    label: 'Automatyczny wyłącznik (Circuit Breaker)',
+    summary:
+      'Wstrzymuje dalsze skanowanie po serii 5 kolejnych błędów 403/429/503, chroniąc serwer docelowy i reputację IP.',
+    details:
+      'Jeśli witryna konsekwentnie odrzuca ruch zaporą WAF lub limitem zapytań, wyłącznik bezpiecznie zatrzymuje kolejkę i zachowuje wszystkie zebrane dotychczas wyniki.',
+    tip: 'Pozostaw włączone — szczególnie przy dużych skanach na 100–1000 podstron.',
+  },
+  api: {
+    key: 'api',
+    label: 'Warstwa integracji z API (JSON / security.txt)',
+    summary:
+      'Oprócz parsowania HTML sprawdza publiczne, ustandaryzowane źródła danych: /.well-known/security.txt oraz ogłoszone endpointy JSON / WP REST.',
+    details:
+      'Odczytuje oficjalne kontakty bezpieczeństwa (RFC 9116) oraz publiczne źródła strukturalne zadeklarowane w znacznikach <link> strony.',
+    tip: 'Często pozwala wydobyć dodatkowe, oficjalne adresy e-mail, których nie ma w zwykłej stopce HTML.',
+  },
+  ua: {
+    key: 'ua',
+    label: 'Przejrzysty i konfigurowalny User-Agent',
+    summary:
+      'Wysyła konfigurowalny nagłówek HTTP User-Agent identyfikujący bota (np. nazwę projektu lub kontakt dla administratorów).',
+    details:
+      'Przejrzysty identyfikator ułatwia administratorom rozpoznanie legalnego ruchu. Po wyłączeniu używany jest domyślny nagłówek AdresownikBot/1.0.',
+    tip: 'Niektóre serwery blokują nieznane nazwy botów — w razie potrzeby możesz tu dostosować identyfikator.',
+  },
+  compression: {
+    key: 'compression',
+    label: 'Kompresja (gzip / br) i standardowe nagłówki HTTP',
+    summary:
+      'Wysyła nagłówki Accept, Accept-Language (pl, en) i obsługuje kompresję gzip, deflate oraz Brotli.',
+    details:
+      'Skompresowane dokumenty HTML są nawet 4–6 razy mniejsze w przesyle, co wyraźnie przyspiesza skanowanie dużych witryn i oszczędza transfer.',
+    tip: 'Zalecane pozostawienie włączonej opcji w niemal każdym scenariuszu.',
+  },
+  cookies: {
+    key: 'cookies',
+    label: 'Zarządzanie sesją i ciasteczkami (Cookie Jar)',
+    summary:
+      'Przechowuje ciasteczka zwracane przez serwer (Set-Cookie) i odsyła je w kolejnych zapytaniach w ramach tej samej sesji skanowania.',
+    details:
+      'Magazyn jest odizolowany per skanowanie (ciasteczka nigdy nie przechodzą między domenami) i znika z pamięci natychmiast po zakończeniu pracy.',
+    tip: 'Pomaga na witrynach wymagających ciasteczka sesyjnego lub językowego do poprawnego wyświetlania podstron.',
+  },
+  redirects: {
+    key: 'redirects',
+    label: 'Kontrola przekierowań (301 / 302)',
+    summary:
+      'Automatycznie podąża za przekierowaniami HTTP (301, 302, 307, 308) z limitem głębokości przeskoków (1–10).',
+    details:
+      'Każdy kolejny adres przekierowania przechodzi ponowną weryfikację bezpieczeństwa (blokada sieci prywatnych/lokalnych). Chroni przed nieskończonymi pętlami przekierowań.',
+    tip: 'Warto zostawić włączone (domyślnie maks. 5 przeskoków), bo większość witryn przekierowuje np. z http na https lub na www.',
+  },
+  normalize: {
+    key: 'normalize',
+    label: 'Deduplikacja i normalizacja adresów URL',
+    summary:
+      'Usuwa parametry śledzące (utm_*, fbclid, gclid, ref), kotwice (#) i zbędne ukośniki, zapobiegając wielokrotnemu pobieraniu tej samej strony.',
+    details:
+      'Ujednolica warianty linków i sortuje parametry zapytania przed dodaniem do kolejki, dzięki czemu limit podstron wykorzystujesz wyłącznie na unikalne treści.',
+    tip: 'Zawsze warto mieć włączone — szczególnie w sklepach i serwisach z linkami kampanijnymi.',
+  },
+  timeouts: {
+    key: 'timeouts',
+    label: 'Timeouty połączeń (Connect / Read Timeout)',
+    summary:
+      'Ustawia oddzielne limity czasu na nawiązanie połączenia (3–15 s) oraz na pobranie treści strony (4–20 s).',
+    details:
+      'Chroni skaner przed wielominutowym zawieszeniem na pojedynczej wolnej lub niedziałającej podstronie.',
+    tip: 'Dla bardzo wolnych serwerów zwiększ limity do 10–15 s; dla szybkiego skanowania dużych serwisów skróć do 3–5 s.',
+  },
+};
+
+

@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  BookOpen,
   ChevronDown,
   ChevronUp,
   Code2,
@@ -10,19 +11,23 @@ import {
   Globe,
   Loader2,
   Menu,
+  Moon,
   Play,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
   Square,
+  Sun,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { AppLogo } from './components/AppLogo.tsx';
 import { ContactsTable, ContactsTableSkeleton } from './components/ContactsTable.tsx';
 import {
   countEnabledCrawlerFeatures,
   CrawlerSettingsPanel,
 } from './components/CrawlerSettingsPanel.tsx';
 import { HistoryView } from './components/HistoryView.tsx';
+import { InfoPopover } from './components/InfoPopover.tsx';
 import { countEnabledReconModules } from './components/ReconConfigPanel.tsx';
 import { ReconView } from './components/ReconView.tsx';
 import { type ActiveView, Sidebar } from './components/Sidebar.tsx';
@@ -51,6 +56,7 @@ import {
   isSafeHttpUrl,
   triggerFileDownload,
 } from './utils/export.ts';
+import { SCANNER_OPTION_HELP } from './utils/optionHelp.ts';
 import {
   collectDomainCrawlState,
   collectReconDomainState,
@@ -68,26 +74,58 @@ import {
   upsertReconRecord,
   upsertScanRecord,
 } from './utils/storage.ts';
-import { APP_GITHUB_URL } from './version.ts';
+import { APP_GITHUB_URL, APP_VERSION } from './version.ts';
 
 type InputMode = 'url' | 'manual';
+type ThemeMode = 'light' | 'dark';
 
 const SUBPAGE_PRESETS = [30, 50, 100, 200, 500, 1000] as const;
 const MAX_SUBPAGES_LIMIT = 1000;
-const DEFAULT_CT_SUBDOMAINS_LIMIT = 15;
+const CT_SUBDOMAIN_PRESETS = [10, 20, 50, 100] as const;
+const MAX_CT_SUBDOMAINS_LIMIT = 100;
+const DEFAULT_CT_SUBDOMAINS_LIMIT = 20;
+const THEME_STORAGE_KEY = 'adresownik_theme_v1';
 
 function apiUrl(endpoint: string): string {
-  return `./api/${endpoint.replace(/^\/+/, '')}`;
+  const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+  return `${base}/api/${endpoint.replace(/^\/+/, '')}`;
 }
 
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('scanner');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      if (localStorage.getItem(THEME_STORAGE_KEY) === 'dark') return 'dark';
+      if (document.documentElement.classList.contains('dark')) return 'dark';
+    } catch {
+      // ignore storage errors
+    }
+    return 'light';
+  });
+  const [manualPdfLoading, setManualPdfLoading] = useState(false);
+
+  useEffect(() => {
+    const isDark = theme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
 
   const [inputMode, setInputMode] = useState<InputMode>('url');
   const [urlInput, setUrlInput] = useState('');
   const [crawlSubpages, setCrawlSubpages] = useState(true);
   const [scanCtSubdomains, setScanCtSubdomains] = useState(true);
+  const [maxCtSubdomainsInput, setMaxCtSubdomainsInput] = useState(
+    String(DEFAULT_CT_SUBDOMAINS_LIMIT)
+  );
   const [maxSubpagesInput, setMaxSubpagesInput] = useState('30');
   const [skipVisited, setSkipVisited] = useState(true);
   const [crawlerConfig, setCrawlerConfig] = useState<CrawlerConfig>(() => loadCrawlerConfig());
@@ -165,6 +203,12 @@ export default function App() {
     if (!Number.isFinite(n) || n < 0) return 0;
     return Math.min(MAX_SUBPAGES_LIMIT, n);
   }, [maxSubpagesInput]);
+
+  const parsedCtSubdomains = useMemo(() => {
+    const n = parseInt(maxCtSubdomainsInput, 10);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return Math.min(MAX_CT_SUBDOMAINS_LIMIT, n);
+  }, [maxCtSubdomainsInput]);
 
   const parsedReconSubpages = useMemo(() => {
     const n = parseInt(reconMaxSubpagesInput, 10);
@@ -289,7 +333,9 @@ export default function App() {
           crawlSubpages: effectiveCrawl,
           maxSubpages: effectiveMax,
           scanCtSubdomains,
-          maxCtSubdomains: DEFAULT_CT_SUBDOMAINS_LIMIT,
+          maxCtSubdomains: scanCtSubdomains
+            ? Math.max(1, parsedCtSubdomains || DEFAULT_CT_SUBDOMAINS_LIMIT)
+            : 0,
           excludeUrls: effectiveSkipVisited ? domainState.visitedUrls : [],
           seedUrls: effectiveSkipVisited ? domainState.pendingUrls : [],
           crawlerConfig,
@@ -542,6 +588,37 @@ export default function App() {
     }
   };
 
+  const handleDownloadManualPdf = async () => {
+    if (manualPdfLoading) return;
+    setManualPdfLoading(true);
+    try {
+      const response = await fetch(apiUrl('manual-pdf'));
+      if (!response.ok) {
+        const errPayload = (await response.json().catch(() => ({}))) as { error?: string };
+        const msg = errPayload.error || 'Nie udało się wygenerować instrukcji obsługi PDF.';
+        if (activeView === 'recon') setReconError(msg);
+        else setErrorMessage(msg);
+        return;
+      }
+
+      const blob = await response.blob();
+      const downloadUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      link.download = `adresownik-instrukcja-obslugi-v${APP_VERSION}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(downloadUrl);
+    } catch {
+      const msg = 'Brak połączenia z serwerem podczas pobierania instrukcji obsługi PDF.';
+      if (activeView === 'recon') setReconError(msg);
+      else setErrorMessage(msg);
+    } finally {
+      setManualPdfLoading(false);
+    }
+  };
+
   const handleTopBarExport = () => {
     if (activeView === 'recon') {
       void handleDownloadReconPdf(reconResult);
@@ -562,6 +639,12 @@ export default function App() {
       if (candidate) setReconUrlInput(candidate);
     }
     setActiveView(nextView);
+  };
+
+  const handleGoHome = () => {
+    setActiveView('scanner');
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const commitReconResult = (result: DomainReconResult, replaceRecordId?: string | null) => {
@@ -1009,6 +1092,20 @@ export default function App() {
     setMaxSubpagesInput(String(clamped));
   };
 
+  const handleCustomCtSubdomainChange = (rawValue: string) => {
+    if (rawValue === '') {
+      setMaxCtSubdomainsInput('');
+      return;
+    }
+    const digitsOnly = rawValue.replace(/[^\d]/g, '');
+    if (!digitsOnly) {
+      setMaxCtSubdomainsInput('');
+      return;
+    }
+    const clamped = Math.min(MAX_CT_SUBDOMAINS_LIMIT, parseInt(digitsOnly, 10));
+    setMaxCtSubdomainsInput(String(clamped));
+  };
+
   const progressRatio = useMemo(() => {
     if (!progress || progress.targetPages <= 0) return 0;
     return Math.min(1, Math.max(0.03, progress.scannedPages / progress.targetPages));
@@ -1031,11 +1128,13 @@ export default function App() {
         onDeleteRecord={handleDeleteRecord}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        manualPdfLoading={manualPdfLoading}
+        onDownloadManualPdf={() => void handleDownloadManualPdf()}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar: Breadcrumb + Single Primary Export Action */}
-        <header className="h-16 px-4 sm:px-8 border-b border-slate-200 flex items-center justify-between gap-4 bg-white sticky top-0 z-20">
+        {/* Top Bar: Breadcrumb + Theme Switch + Manual PDF + Primary Export Action */}
+        <header className="h-16 px-4 sm:px-8 border-b border-slate-200 flex items-center justify-between gap-3 bg-white sticky top-0 z-20">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -1050,10 +1149,24 @@ export default function App() {
               aria-label="Ścieżka nawigacji"
               className="flex items-center gap-2 text-sm text-slate-500 min-w-0"
             >
-              <span className="font-medium text-slate-900 whitespace-nowrap shrink-0">
-                Adresownik
+              <button
+                type="button"
+                onClick={handleGoHome}
+                aria-label="Przejdź na stronę główną aplikacji Adresownik"
+                title="Strona główna — Adresownik"
+                className="group inline-flex items-center gap-2 px-1.5 py-1 -ml-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700"
+              >
+                <AppLogo
+                  size={28}
+                  className="transition-transform duration-150 group-hover:scale-105"
+                />
+                <span className="font-display font-bold tracking-tight text-slate-900 group-hover:text-blue-700 transition-colors">
+                  Adresownik
+                </span>
+              </button>
+              <span aria-hidden="true" className="text-slate-300">
+                /
               </span>
-              <span aria-hidden="true">/</span>
               <span className="truncate">
                 {activeView === 'history'
                   ? 'Historia skanowań'
@@ -1068,7 +1181,42 @@ export default function App() {
             </nav>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleDownloadManualPdf()}
+              disabled={manualPdfLoading}
+              title="Pobierz pełną instrukcję obsługi aplikacji (PDF)"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:border-slate-300 hover:text-blue-700 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+            >
+              {manualPdfLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-700" />
+              ) : (
+                <BookOpen className="w-3.5 h-3.5 text-slate-500" />
+              )}
+              <span>Instrukcja PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Przełącz na tryb dzienny' : 'Przełącz na tryb nocny'}
+              title={theme === 'dark' ? 'Przełącz na tryb dzienny' : 'Przełącz na tryb nocny'}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:border-slate-300 hover:text-blue-700 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700"
+            >
+              {theme === 'dark' ? (
+                <>
+                  <Sun className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="hidden md:inline">Tryb dzienny</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-3.5 h-3.5 text-slate-500" />
+                  <span className="hidden md:inline">Tryb nocny</span>
+                </>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={handleTopBarExport}
@@ -1077,7 +1225,7 @@ export default function App() {
                   ? !reconResult || reconPdfLoading
                   : !currentResult || currentResult.contacts.length === 0
               }
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:bg-slate-200 disabled:text-slate-500 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:bg-slate-200 disabled:text-slate-500 transition-colors whitespace-nowrap shrink-0"
             >
               {activeView === 'recon' && reconPdfLoading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1148,35 +1296,41 @@ export default function App() {
               {/* Hero & Focal Input Form */}
               <section className="space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                  <div className="space-y-1.5 max-w-2xl">
-                    <h1
-                      className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900"
-                      style={{ textWrap: 'balance' }}
-                    >
-                      Wyciągnij adresy e-mail i nazwy adresatów ze strony WWW
-                    </h1>
-                    <p className="text-sm sm:text-[15px] text-slate-600 leading-relaxed">
-                      Podaj adres witryny, a narzędzie odszuka publiczne adresy e-mail (także na
-                      subdomenach wykrytych w{' '}
-                      <span className="font-mono text-xs text-slate-700">crt.sh</span>) i dopasuje
-                      do nich imiona, nazwiska lub nazwy działów. Ponowne skanowanie tej samej
-                      domeny automatycznie pomija już sprawdzone podstrony.
-                    </p>
-                    <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
-                        <Code2 className="w-3.5 h-3.5 text-slate-500" />
-                        <span>Projekt open-source:</span>
-                      </span>
-                      <a
-                        href={APP_GITHUB_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-mono text-blue-700 hover:text-blue-900 hover:underline break-all"
-                      >
-                        <span>{APP_GITHUB_URL}</span>
-                        <ExternalLink className="w-3 h-3 shrink-0" />
-                      </a>
-                    </p>
+                  <div className="flex items-start gap-3.5 max-w-2xl">
+                    <AppLogo size={46} className="mt-0.5 hidden sm:inline-flex" />
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex items-center gap-2.5">
+                        <AppLogo size={34} className="sm:hidden" />
+                        <h1
+                          className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900"
+                          style={{ textWrap: 'balance' }}
+                        >
+                          Wyciągnij adresy e-mail i nazwy adresatów ze strony WWW
+                        </h1>
+                      </div>
+                      <p className="text-sm sm:text-[15px] text-slate-600 leading-relaxed">
+                        Podaj adres witryny, a narzędzie odszuka publiczne adresy e-mail (także na
+                        subdomenach wykrytych w{' '}
+                        <span className="font-mono text-xs text-slate-700">crt.sh</span>) i dopasuje
+                        do nich imiona, nazwiska lub nazwy działów. Ponowne skanowanie tej samej
+                        domeny automatycznie pomija już sprawdzone podstrony.
+                      </p>
+                      <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
+                          <Code2 className="w-3.5 h-3.5 text-slate-500" />
+                          <span>Projekt open-source:</span>
+                        </span>
+                        <a
+                          href={APP_GITHUB_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-mono text-blue-700 hover:text-blue-900 hover:underline break-all"
+                        >
+                          <span>{APP_GITHUB_URL}</span>
+                          <ExternalLink className="w-3 h-3 shrink-0" />
+                        </a>
+                      </p>
+                    </div>
                   </div>
 
                   {/* Workspace Mode Switch */}
@@ -1267,18 +1421,21 @@ export default function App() {
                     <div className="flex flex-col gap-3 pt-1 text-xs text-slate-600">
                       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
-                          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={crawlSubpages}
-                              onChange={(e) => setCrawlSubpages(e.target.checked)}
-                              disabled={isLoading}
-                              className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
-                            />
-                            <span className="font-medium text-slate-700">
-                              Przeszukaj podstrony (partiami po 5)
-                            </span>
-                          </label>
+                          <div className="inline-flex items-center gap-1.5">
+                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={crawlSubpages}
+                                onChange={(e) => setCrawlSubpages(e.target.checked)}
+                                disabled={isLoading}
+                                className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                              />
+                              <span className="font-medium text-slate-700">
+                                Przeszukaj podstrony (partiami po 5)
+                              </span>
+                            </label>
+                            <InfoPopover {...SCANNER_OPTION_HELP.crawlSubpages} />
+                          </div>
 
                           {crawlSubpages && (
                             <div className="flex flex-wrap items-center gap-2">
@@ -1348,36 +1505,99 @@ export default function App() {
                         </button>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/80">
-                        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={scanCtSubdomains}
-                              onChange={(e) => setScanCtSubdomains(e.target.checked)}
-                              disabled={isLoading}
-                              className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
-                            />
-                            <span className="font-medium text-slate-700">
-                              Pobieraj e-maile także z subdomen znalezionych w{' '}
-                              <span className="font-mono">crt.sh</span> (maks.{' '}
-                              {DEFAULT_CT_SUBDOMAINS_LIMIT} aktywnych)
-                            </span>
-                          </label>
+                      <div className="flex flex-col gap-2.5 pt-2 border-t border-slate-200/80">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                          <div className="inline-flex items-center gap-1.5">
+                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={scanCtSubdomains}
+                                onChange={(e) => setScanCtSubdomains(e.target.checked)}
+                                disabled={isLoading}
+                                className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                              />
+                              <span className="font-medium text-slate-700">
+                                Pobieraj e-maile także z subdomen znalezionych w{' '}
+                                <span className="font-mono">crt.sh</span>
+                              </span>
+                            </label>
+                            <InfoPopover {...SCANNER_OPTION_HELP.scanCtSubdomains} />
+                          </div>
 
-                          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={skipVisited}
-                              onChange={(e) => setSkipVisited(e.target.checked)}
-                              disabled={isLoading}
-                              className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
-                            />
-                            <span>
-                              Pomijaj już przeskanowane podstrony tej domeny
-                            </span>
-                          </label>
+                          {scanCtSubdomains && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-slate-500">Maks. dodatkowych domen:</span>
+
+                              <div
+                                role="group"
+                                aria-label="Szybki wybór liczby subdomen crt.sh"
+                                className="inline-flex items-center p-0.5 bg-slate-200/75 rounded-lg"
+                              >
+                                {CT_SUBDOMAIN_PRESETS.map((preset) => {
+                                  const isActive = parsedCtSubdomains === preset;
+                                  return (
+                                    <button
+                                      key={preset}
+                                      type="button"
+                                      disabled={isLoading}
+                                      onClick={() => setMaxCtSubdomainsInput(String(preset))}
+                                      className={`px-2.5 py-1 text-xs font-mono tabular-nums font-medium rounded-md transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                                        isActive
+                                          ? 'bg-white text-slate-900 shadow-2xs'
+                                          : 'text-slate-600 hover:text-slate-900'
+                                      }`}
+                                    >
+                                      {preset}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <div className="inline-flex items-center gap-1.5">
+                                <label htmlFor="custom-ct-subdomains" className="sr-only">
+                                  Wpisz własną liczbę subdomen crt.sh
+                                </label>
+                                <input
+                                  id="custom-ct-subdomains"
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={1}
+                                  max={MAX_CT_SUBDOMAINS_LIMIT}
+                                  value={maxCtSubdomainsInput}
+                                  onChange={(e) => handleCustomCtSubdomainChange(e.target.value)}
+                                  onBlur={() => {
+                                    if (!maxCtSubdomainsInput || parsedCtSubdomains < 1) {
+                                      setMaxCtSubdomainsInput(String(DEFAULT_CT_SUBDOMAINS_LIMIT));
+                                    }
+                                  }}
+                                  disabled={isLoading}
+                                  placeholder="np. 35"
+                                  className="w-20 px-2.5 py-1 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-700/15 disabled:bg-slate-100"
+                                />
+                                <span className="text-slate-400 whitespace-nowrap">
+                                  maks. {MAX_CT_SUBDOMAINS_LIMIT}
+                                </span>
+                              </div>
+                            </div>
+                          )}
                         </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="inline-flex items-center gap-1.5">
+                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={skipVisited}
+                                onChange={(e) => setSkipVisited(e.target.checked)}
+                                disabled={isLoading}
+                                className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                              />
+                              <span>
+                                Pomijaj już przeskanowane podstrony tej domeny
+                              </span>
+                            </label>
+                            <InfoPopover {...SCANNER_OPTION_HELP.skipVisited} />
+                          </div>
 
                         {existingDomainState.visitedUrls.length > 0 && (
                           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 tabular-nums">
@@ -1404,6 +1624,7 @@ export default function App() {
                             )}
                           </div>
                         )}
+                        </div>
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

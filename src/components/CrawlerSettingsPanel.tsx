@@ -1,6 +1,7 @@
-import { Info, RotateCcw, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { RotateCcw } from 'lucide-react';
 import { DEFAULT_CRAWLER_CONFIG, type CrawlerConfig } from '../types.ts';
+import { CRAWLER_OPTION_HELP, type CrawlerOptionHelpItem } from '../utils/optionHelp.ts';
+import { InfoPopover } from './InfoPopover.tsx';
 
 interface CrawlerSettingsPanelProps {
   config: CrawlerConfig;
@@ -13,12 +14,10 @@ interface ToggleRowProps {
   id: string;
   label: string;
   description: string;
-  detailedInfo: string;
+  help: CrawlerOptionHelpItem;
+  align?: 'left' | 'right';
   checked: boolean;
   disabled: boolean;
-  infoOpen: boolean;
-  onToggleInfo: () => void;
-  onCloseInfo: () => void;
   onToggle: (checked: boolean) => void;
   children?: React.ReactNode;
 }
@@ -27,12 +26,10 @@ function ToggleRow({
   id,
   label,
   description,
-  detailedInfo,
+  help,
+  align = 'left',
   checked,
   disabled,
-  infoOpen,
-  onToggleInfo,
-  onCloseInfo,
   onToggle,
   children,
 }: ToggleRowProps) {
@@ -40,27 +37,20 @@ function ToggleRow({
     <div className="py-3.5 first:pt-0 last:pb-0 space-y-2.5">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <label
               htmlFor={id}
               className="text-sm font-medium text-slate-900 cursor-pointer leading-snug"
             >
               {label}
             </label>
-            <button
-              type="button"
-              onClick={onToggleInfo}
-              aria-expanded={infoOpen}
-              aria-label={`Szczegółowy opis: ${label}`}
-              title="Kliknij, aby przeczytać szerszy opis"
-              className={`p-1 rounded-full transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 ${
-                infoOpen
-                  ? 'text-blue-700 bg-blue-50'
-                  : 'text-slate-400 hover:text-slate-700 hover:bg-slate-200/70'
-              }`}
-            >
-              <Info className="w-3.5 h-3.5" />
-            </button>
+            <InfoPopover
+              title={help.label}
+              description={help.summary}
+              details={help.details}
+              tip={help.tip}
+              align={align}
+            />
           </div>
           <p className="mt-0.5 text-xs text-slate-500 leading-relaxed">{description}</p>
         </div>
@@ -84,24 +74,6 @@ function ToggleRow({
           />
         </button>
       </div>
-
-      {infoOpen && (
-        <div
-          role="region"
-          aria-label={`Opis funkcji ${label}`}
-          className="relative p-3.5 pr-9 bg-white border border-slate-200 rounded-lg shadow-xs text-xs text-slate-700 leading-relaxed"
-        >
-          <button
-            type="button"
-            onClick={onCloseInfo}
-            aria-label="Zamknij opis"
-            className="absolute right-2 top-2 p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-          <p>{detailedInfo}</p>
-        </div>
-      )}
 
       {checked && children && <div className="pt-0.5">{children}</div>}
     </div>
@@ -131,23 +103,8 @@ export function CrawlerSettingsPanel({
   onChange,
   onReset,
 }: CrawlerSettingsPanelProps) {
-  const [openInfoId, setOpenInfoId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!openInfoId) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenInfoId(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openInfoId]);
-
   const patch = (partial: Partial<CrawlerConfig>) => {
     onChange({ ...config, ...partial });
-  };
-
-  const toggleInfo = (id: string) => {
-    setOpenInfoId((curr) => (curr === id ? null : id));
   };
 
   return (
@@ -158,7 +115,8 @@ export function CrawlerSettingsPanel({
             Ustawienia zgodności i protokołu crawlera
           </h2>
           <p className="text-xs text-slate-500">
-            Kliknij ikonę informacji obok dowolnej funkcji, aby zobaczyć jej dokładny opis.
+            Kliknij ikonę <span className="font-semibold">(i)</span> obok dowolnej opcji, aby
+            otworzyć dymek z jej szczegółowym opisem.
           </p>
         </div>
 
@@ -180,12 +138,9 @@ export function CrawlerSettingsPanel({
             id="cfg-robots"
             label="Parser pliku robots.txt"
             description="Pobiera i cachuje robots.txt; respektuje Disallow, Allow oraz Crawl-delay."
-            detailedInfo="Przed rozpoczęciem analizy domeny crawler pobiera plik /robots.txt i zapisuje go w pamięci podręcznej na 15 minut. Zgodnie ze standardem RFC 9309 sprawdza reguły dopasowane do nazwy bota (lub ogólnej sekcji *), automatycznie pomija zabronione ścieżki (Disallow), uwzględnia wyjątki (Allow) oraz zwalnia tempo zapytań, gdy administrator ustawił dyrektywę Crawl-delay. Zalecane pozostawienie włączonej opcji dla zgodności ze standardami sieciowymi."
+            help={CRAWLER_OPTION_HELP.robots}
             checked={config.respectRobotsTxt}
             disabled={disabled}
-            infoOpen={openInfoId === 'cfg-robots'}
-            onToggleInfo={() => toggleInfo('cfg-robots')}
-            onCloseInfo={() => setOpenInfoId(null)}
             onToggle={(v) => patch({ respectRobotsTxt: v })}
           />
 
@@ -193,12 +148,9 @@ export function CrawlerSettingsPanel({
             id="cfg-ratelimit"
             label="Rate Limiter (per domena) i równoległość"
             description="Ogranicza tempo zapytań do jednego hosta i liczbę równoległych połączeń."
-            detailedInfo="Kontroluje intensywność ruchu wysyłanego do jednego serwera docelowego. Parametr „Odstęp (ms)” określa minimalną przerwę między kolejnymi partiami żądań (150–5000 ms), a „Równoległość” ustala, ile podstron jest pobieranych jednocześnie (1–5). Mniejsza równoległość (1–2) i dłuższy odstęp (1000–2000 ms) zmniejszają obciążenie małych serwerów i ryzyko otrzymania kodu 429 Too Many Requests."
+            help={CRAWLER_OPTION_HELP.ratelimit}
             checked={config.rateLimitEnabled}
             disabled={disabled}
-            infoOpen={openInfoId === 'cfg-ratelimit'}
-            onToggleInfo={() => toggleInfo('cfg-ratelimit')}
-            onCloseInfo={() => setOpenInfoId(null)}
             onToggle={(v) => patch({ rateLimitEnabled: v })}
           >
             <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
@@ -243,12 +195,9 @@ export function CrawlerSettingsPanel({
             id="cfg-backoff"
             label="Obsługa 429 i 503 (Exponential Backoff + Retry-After)"
             description="Ponawia żądania po 429/503 z wydłużanym czasem oczekiwania i Retry-After."
-            detailedInfo="Gdy serwer docelowy chwilowo przeciąży się (503 Service Unavailable) lub poprosi o zwolnienie (429 Too Many Requests), crawler zamiast od razu porzucać stronę odczytuje nagłówek HTTP Retry-After (w sekundach lub jako datę) i odczekuje wskazany czas przed ponowną próbą. Jeśli nagłówka brak, stosuje wykładnicze wydłużanie przerw (Exponential Backoff, maksymalnie 2 ponowienia na adres). Wyłączenie opcji przyspiesza skanowanie kosztem pomijania chwilowo niedostępnych podstron."
+            help={CRAWLER_OPTION_HELP.backoff}
             checked={config.retryBackoffEnabled}
             disabled={disabled}
-            infoOpen={openInfoId === 'cfg-backoff'}
-            onToggleInfo={() => toggleInfo('cfg-backoff')}
-            onCloseInfo={() => setOpenInfoId(null)}
             onToggle={(v) => patch({ retryBackoffEnabled: v })}
           />
 
@@ -256,12 +205,9 @@ export function CrawlerSettingsPanel({
             id="cfg-breaker"
             label="Automatyczny wyłącznik (Circuit Breaker)"
             description="Wstrzymuje skanowanie po serii błędów 403/429/503, chroniąc reputację IP."
-            detailedInfo="Monitoruje kolejne nieudane odpowiedzi z kodami 403 Forbidden, 429 Too Many Requests oraz 503 Service Unavailable. Jeśli wystąpi seria 5 takich błędów z rzędu bez ani jednego udanego pobrania, wyłącznik automatycznie przerywa dalsze skanowanie domeny i bezpiecznie zachowuje wszystkie zebrane dotąd kontakty. Zapobiega to bezcelowemu wysyłaniu kolejnych zapytań do serwera, który wyraźnie ogranicza ruch."
+            help={CRAWLER_OPTION_HELP.breaker}
             checked={config.circuitBreakerEnabled}
             disabled={disabled}
-            infoOpen={openInfoId === 'cfg-breaker'}
-            onToggleInfo={() => toggleInfo('cfg-breaker')}
-            onCloseInfo={() => setOpenInfoId(null)}
             onToggle={(v) => patch({ circuitBreakerEnabled: v })}
           />
 
@@ -269,12 +215,9 @@ export function CrawlerSettingsPanel({
             id="cfg-api"
             label="Warstwa integracji z API (JSON / security.txt)"
             description="Sprawdza publiczne źródła strukturalne (/.well-known/security.txt i JSON/WP REST)."
-            detailedInfo="Zamiast polegać wyłącznie na parsowaniu HTML, crawler sprawdza ustandaryzowany plik /.well-known/security.txt (RFC 9116 — oficjalne kontakty bezpieczeństwa) oraz jawnie ogłoszone w nagłówku strony publiczne interfejsy JSON (np. znaczniki link rel='alternate' typu application/json lub publiczne katalogi REST CMS). Pozwala to szybko i dokładnie odczytać dane strukturalne tam, gdzie witryna udostępnia je oficjalnie."
+            help={CRAWLER_OPTION_HELP.api}
             checked={config.apiDiscoveryEnabled}
             disabled={disabled}
-            infoOpen={openInfoId === 'cfg-api'}
-            onToggleInfo={() => toggleInfo('cfg-api')}
-            onCloseInfo={() => setOpenInfoId(null)}
             onToggle={(v) => patch({ apiDiscoveryEnabled: v })}
           />
         </div>
@@ -285,12 +228,10 @@ export function CrawlerSettingsPanel({
             id="cfg-ua"
             label="Przejrzysty i konfigurowalny User-Agent"
             description="Wysyła jawną nazwę bota z adresem kontaktowym dla administratorów."
-            detailedInfo="Pozwala zdefiniować własny nagłówek HTTP User-Agent identyfikujący aplikację (np. nazwa Twojej firmy, adres strony informacyjnej lub e-mail kontaktowy). Przejrzysty User-Agent jest dobrą praktyką sieciową — umożliwia administratorom serwerów rozpoznanie legalnego ruchu i ewentualne dodanie bota do białej listy. Po wyłączeniu opcji wysyłany jest domyślny identyfikator AdresownikBot/1.0."
+            help={CRAWLER_OPTION_HELP.ua}
+            align="right"
             checked={config.customUserAgentEnabled}
             disabled={disabled}
-            infoOpen={openInfoId === 'cfg-ua'}
-            onToggleInfo={() => toggleInfo('cfg-ua')}
-            onCloseInfo={() => setOpenInfoId(null)}
             onToggle={(v) => patch({ customUserAgentEnabled: v })}
           >
             <input
@@ -309,12 +250,10 @@ export function CrawlerSettingsPanel({
             id="cfg-compression"
             label="Kompresja (gzip / br) i standardowe nagłówki HTTP"
             description="Wysyła Accept, Accept-Language i obsługuje kompresję gzip, deflate oraz Brotli."
-            detailedInfo="Informuje serwer docelowy o preferowanym języku odpowiedzi (Accept-Language: pl, en) oraz obsłudze nowoczesnych algorytmów kompresji (gzip, deflate, br/Brotli). Skompresowane dokumenty HTML są nawet 4–6 razy mniejsze w transferze, co przyspiesza skanowanie dużych witryn i oszczędza pasmo zarówno po stronie serwera docelowego, jak i aplikacji."
+            help={CRAWLER_OPTION_HELP.compression}
+            align="right"
             checked={config.compressionEnabled}
             disabled={disabled}
-            infoOpen={openInfoId === 'cfg-compression'}
-            onToggleInfo={() => toggleInfo('cfg-compression')}
-            onCloseInfo={() => setOpenInfoId(null)}
             onToggle={(v) => patch({ compressionEnabled: v })}
           />
 
@@ -322,12 +261,10 @@ export function CrawlerSettingsPanel({
             id="cfg-cookies"
             label="Zarządzanie sesją i ciasteczkami (Cookie Jar)"
             description="Przechowuje i odsyła ciasteczka w ramach jednej sesji skanowanej domeny."
-            detailedInfo="Tworzy odizolowany, tymczasowy magazyn ciasteczek w pamięci na czas pojedynczego skanowania. Jeśli serwer ustawi ciasteczko sesyjne lub językowe (Set-Cookie), kolejne żądania do tej samej domeny odeślą je z zachowaniem atrybutów Domain, Path, Secure i Expires. Ciasteczka nigdy nie wyciekają między różnymi domenami i są usuwane natychmiast po zakończeniu skanowania."
+            help={CRAWLER_OPTION_HELP.cookies}
+            align="right"
             checked={config.cookieJarEnabled}
             disabled={disabled}
-            infoOpen={openInfoId === 'cfg-cookies'}
-            onToggleInfo={() => toggleInfo('cfg-cookies')}
-            onCloseInfo={() => setOpenInfoId(null)}
             onToggle={(v) => patch({ cookieJarEnabled: v })}
           />
 
@@ -335,12 +272,10 @@ export function CrawlerSettingsPanel({
             id="cfg-redirects"
             label="Kontrola przekierowań (301 / 302)"
             description="Podąża za przekierowaniami ze sztywnym limitem głębokości przeskoków."
-            detailedInfo="Wiele witryn przekierowuje adresy np. z wersji bez www na www lub ze starej ścieżki /kontakt na /o-nas/kontakt (kody 301, 302, 307, 308). Ta funkcja podąża za każdym przeskokiem z ponowną weryfikacją bezpieczeństwa docelowego adresu, zatrzymując się po osiągnięciu ustawionego limitu (1–10), co chroni przed nieskończonymi pętlami przekierowań. Po wyłączeniu każde przekierowanie kończy się błędem dla danego URL."
+            help={CRAWLER_OPTION_HELP.redirects}
+            align="right"
             checked={config.followRedirects}
             disabled={disabled}
-            infoOpen={openInfoId === 'cfg-redirects'}
-            onToggleInfo={() => toggleInfo('cfg-redirects')}
-            onCloseInfo={() => setOpenInfoId(null)}
             onToggle={(v) => patch({ followRedirects: v })}
           >
             <label className="inline-flex items-center gap-2 text-xs text-slate-600">
@@ -364,12 +299,10 @@ export function CrawlerSettingsPanel({
             id="cfg-normalize"
             label="Deduplikacja i normalizacja adresów URL"
             description="Usuwa parametry śledzące (utm_*, fbclid, gclid) i ujednolica ścieżki."
-            detailedInfo="Zapobiega wielokrotnemu pobieraniu dokładnie tej samej podstrony pod różnymi wariantami linku. Przed dodaniem adresu do kolejki usuwa kotwice (#sekcja), zbędne ukośniki na końcu ścieżki oraz parametry kampanii marketingowych (utm_source, utm_medium, fbclid, gclid, mc_cid, ref), a pozostałe parametry sortuje alfabetycznie. Dzięki temu limit podstron nie marnuje się na duplikaty."
+            help={CRAWLER_OPTION_HELP.normalize}
+            align="right"
             checked={config.urlNormalizationEnabled}
             disabled={disabled}
-            infoOpen={openInfoId === 'cfg-normalize'}
-            onToggleInfo={() => toggleInfo('cfg-normalize')}
-            onCloseInfo={() => setOpenInfoId(null)}
             onToggle={(v) => patch({ urlNormalizationEnabled: v })}
           />
 
@@ -377,12 +310,10 @@ export function CrawlerSettingsPanel({
             id="cfg-timeouts"
             label="Timeouty połączeń (Connect / Read Timeout)"
             description="Osobny limit czasu na nawiązanie połączenia i odczyt odpowiedzi serwera."
-            detailedInfo="Chroni kolejkę skanowania przed zablokowaniem przez wolne lub zawieszone serwery. „Połączenie (s)” to maksymalny czas oczekiwania na nawiązanie połączenia i pierwsze nagłówki odpowiedzi HTTP, natomiast „Odczyt (s)” ogranicza czas pobierania samej treści strony HTML. Dla bardzo wolnych serwisów możesz wydłużyć te wartości (do 15 s / 20 s), a dla szybkiego skanowania dużych witryn skrócić do 3–5 s."
+            help={CRAWLER_OPTION_HELP.timeouts}
+            align="right"
             checked={config.timeoutsEnabled}
             disabled={disabled}
-            infoOpen={openInfoId === 'cfg-timeouts'}
-            onToggleInfo={() => toggleInfo('cfg-timeouts')}
-            onCloseInfo={() => setOpenInfoId(null)}
             onToggle={(v) => patch({ timeoutsEnabled: v })}
           >
             <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">

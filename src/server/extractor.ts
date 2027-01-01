@@ -1407,8 +1407,8 @@ export function extractContactsFromHtml(
 }
 
 export const MAX_ALLOWED_SUBPAGES = 1000;
-export const MAX_ALLOWED_CT_SUBDOMAINS = 30;
-export const DEFAULT_CT_SUBDOMAINS = 15;
+export const MAX_ALLOWED_CT_SUBDOMAINS = 100;
+export const DEFAULT_CT_SUBDOMAINS = 20;
 const MAX_QUEUE_SIZE = 5000;
 const MAX_PENDING_RETURN = 2500;
 const MAX_TOTAL_CRAWL_MS = 360_000; // 6-minute upper bound for large 1000-page runs

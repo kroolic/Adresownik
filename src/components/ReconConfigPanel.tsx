@@ -1,4 +1,6 @@
 import type { ReconConfig } from '../types.ts';
+import { RECON_MODULE_HELP } from '../utils/optionHelp.ts';
+import { InfoPopover } from './InfoPopover.tsx';
 
 interface ReconOptionSpec {
   key: keyof ReconConfig;
@@ -123,7 +125,7 @@ export function ReconConfigPanel({ config, disabled, onChange }: ReconConfigPane
           <strong className="font-mono font-semibold text-slate-900">
             {enabledCount}/{totalCount}
           </strong>{' '}
-          włączone)
+          włączone) · kliknij <span className="font-semibold">(i)</span>, aby zobaczyć opis opcji
         </div>
 
         <div className="flex items-center gap-2 text-xs">
@@ -147,9 +149,11 @@ export function ReconConfigPanel({ config, disabled, onChange }: ReconConfigPane
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-        {RECON_OPTION_SPECS.map((opt) => {
+        {RECON_OPTION_SPECS.map((opt, idx) => {
           const checked = config[opt.key];
           const switchId = `recon-opt-${opt.key}`;
+          const help = RECON_MODULE_HELP[opt.key];
+          const align = idx % 2 === 1 ? 'right' : 'left';
           return (
             <div
               key={opt.key}
@@ -159,21 +163,31 @@ export function ReconConfigPanel({ config, disabled, onChange }: ReconConfigPane
                   : 'bg-slate-100/70 border-slate-200/70'
               }`}
             >
-              <label
-                htmlFor={switchId}
-                className="min-w-0 flex-1 cursor-pointer select-none space-y-0.5"
-              >
-                <div
-                  className={`text-xs font-semibold leading-snug ${
-                    checked ? 'text-slate-900' : 'text-slate-500'
-                  }`}
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center gap-1">
+                  <label
+                    htmlFor={switchId}
+                    className={`text-xs font-semibold leading-snug cursor-pointer select-none ${
+                      checked ? 'text-slate-900' : 'text-slate-500'
+                    }`}
+                  >
+                    {opt.label}
+                  </label>
+                  <InfoPopover
+                    title={help.title}
+                    description={help.description}
+                    details={help.details}
+                    tip={help.tip}
+                    align={align}
+                  />
+                </div>
+                <label
+                  htmlFor={switchId}
+                  className="block text-[11px] text-slate-500 leading-snug line-clamp-2 cursor-pointer select-none"
                 >
-                  {opt.label}
-                </div>
-                <div className="text-[11px] text-slate-500 leading-snug line-clamp-2">
                   {opt.description}
-                </div>
-              </label>
+                </label>
+              </div>
 
               <button
                 id={switchId}

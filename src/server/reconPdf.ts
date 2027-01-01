@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import PDFDocument from 'pdfkit';
 import type { DomainReconResult } from '../types.ts';
 import { RECON_DESCRIPTIONS } from '../utils/reconDescriptions.ts';
+import { APP_GITHUB_URL, APP_VERSION } from '../version.ts';
+import { drawAdresownikLogo } from './manualPdf.ts';
 
 const SANS_REGULAR_CANDIDATES = [
   '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
@@ -441,22 +443,32 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
     doc.rect(leftX, cursorY, pageWidth, 3).fill(C.blue);
     cursorY += 10;
 
-    drawTextAt('ADRESOWNIK  ·  RAPORT PASYWNEGO REKONESANSU DOMENY (OSINT)', leftX, cursorY, {
-      font: FONT_SANS_BOLD,
-      size: 7.5,
-      color: C.blue,
-      width: pageWidth,
-    });
+    const logoSize = 36;
+    const headerTextX = leftX + logoSize + 12;
+    const headerTextW = pageWidth - logoSize - 12;
+    drawAdresownikLogo(doc, leftX, cursorY + 1, logoSize);
+
+    drawTextAt(
+      `ADRESOWNIK v${APP_VERSION}  ·  RAPORT PASYWNEGO REKONESANSU DOMENY (OSINT)`,
+      headerTextX,
+      cursorY,
+      {
+        font: FONT_SANS_BOLD,
+        size: 7.5,
+        color: C.blue,
+        width: headerTextW,
+      }
+    );
     cursorY += 13;
 
-    const hostH = measureH(hostname, FONT_SANS_BOLD, 18, pageWidth);
-    drawTextAt(hostname, leftX, cursorY, {
+    const hostH = measureH(hostname, FONT_SANS_BOLD, 18, headerTextW);
+    drawTextAt(hostname, headerTextX, cursorY, {
       font: FONT_SANS_BOLD,
       size: 18,
       color: C.ink,
-      width: pageWidth,
+      width: headerTextW,
     });
-    cursorY += hostH + 3;
+    cursorY += Math.max(hostH + 3, logoSize - 10);
 
     const subtitleLine = `${finalUrl}   |   Wygenerowano: ${scannedAtFormatted}   |   Czas analizy: ${durationFormatted}`;
     const subH = measureH(subtitleLine, FONT_MONO, 7.6, pageWidth);
@@ -1670,19 +1682,19 @@ export async function generateReconPdfBuffer(result: DomainReconResult): Promise
 
       doc
         .font(FONT_SANS)
-        .fontSize(7.4)
+        .fontSize(7.2)
         .fillColor(C.slate500)
-        .text(`Adresownik · Raport rekonesansu: ${hostname}`, leftX, footerY, {
-          width: pageWidth * 0.68,
+        .text(`Adresownik v${APP_VERSION} · ${hostname} · ${APP_GITHUB_URL}`, leftX, footerY, {
+          width: pageWidth * 0.76,
           lineBreak: false,
         });
 
       doc
         .font(FONT_MONO)
-        .fontSize(7.4)
+        .fontSize(7.2)
         .fillColor(C.slate500)
-        .text(`Strona ${i + 1} z ${totalPages}`, leftX + pageWidth * 0.68, footerY, {
-          width: pageWidth * 0.32,
+        .text(`Strona ${i + 1} z ${totalPages}`, leftX + pageWidth * 0.76, footerY, {
+          width: pageWidth * 0.24,
           align: 'right',
           lineBreak: false,
         });

@@ -22,11 +22,41 @@ export const APP_GITHUB_URL = /^https:\/\/github\.com\/[a-zA-Z0-9._-]+\/[a-zA-Z0
   rawGithubEnv
 )
   ? rawGithubEnv
-  : 'https://github.com/adresownik/adresownik';
+  : 'https://github.com/kroolic/adresownik';
 
-export const APP_VERSION = '1.6.0';
+export const APP_VERSION = '1.8.1';
 
 export const APP_VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.8.1',
+    date: '2027-01-01',
+    title: 'Klikalne logo powrotu na stronę główną w górnym panelu',
+    notes: [
+      'Dodano w górnym pasku nawigacyjnym (na komputerach i urządzeniach mobilnych) klikalny przycisk z logo Adresownika, który z dowolnego widoku natychmiast przenosi użytkownika na stronę główną aplikacji i przewija widok do góry.',
+    ],
+  },
+  {
+    version: '1.8.0',
+    date: '2027-01-01',
+    title: 'Limit subdomen crt.sh (10–100), logo na stronie głównej, link GitHub i automatyczna historia w PDF',
+    notes: [
+      'Dodano wybór maksymalnej liczby dodatkowych subdomen z crt.sh w Skanerze e-maili: gotowe progi 10, 20, 50, 100 oraz pole do wpisania własnej liczby (od 1 do 100 subdomen).',
+      'Umieszczono logo wektorowe Adresownika bezpośrednio w nagłówku strony głównej (Skanera strony i Rekonesansu domeny), poza panelem bocznym, ikoną favicon i dokumentami PDF.',
+      'Zaktualizowano oficjalny adres repozytorium Open-Source w całej aplikacji oraz dokumentach PDF na https://github.com/kroolic/adresownik.',
+      'Rozszerzono instrukcję obsługi PDF o automatycznie synchronizowany rozdział „Historia zmian i nowości w kolejnych wersjach” oraz bieżący opis wszystkich funkcji aplikacji, zachowując przechowywanie historii wyłącznie lokalnie w przeglądarce i eksport wyników na dysk (CSV, JSON, PDF).',
+    ],
+  },
+  {
+    version: '1.7.0',
+    date: '2027-01-01',
+    title: 'Instrukcja obsługi w PDF, logo aplikacji, tryb noc/dzień i dymki (i) przy wszystkich opcjach',
+    notes: [
+      'Dodano pobieranie pełnej, wielorozdziałowej instrukcji obsługi aplikacji w formacie PDF (z górnego paska, panelu bocznego oraz okna wersji), opisującej wszystkie funkcje Skanera, 11 ustawień crawlera, 16 modułów rekonesansu OSINT i wdrożenie w podkatalogu /adresownik.',
+      'Dodano dedykowane logo wektorowe Adresownika (w panelu bocznym, nagłówku mobilnym, ikonie przeglądarki favicon oraz nagłówku dokumentów PDF).',
+      'Dodano przełącznik „Tryb nocny / Tryb dzienny” w górnym pasku z automatycznym zapamiętywaniem wyboru w przeglądarce i pełną paletą ciemną bez migotania przy ładowaniu.',
+      'Dodano szczegółowe dymki informacyjne po kliknięciu w ikonę (i) przy każdej włączanej i wyłączanej opcji zarówno w Skanerze (podstrony, subdomeny crt.sh, pomijanie odwiedzonych, 11 ustawień crawlera), jak i w Rekonesansie (wszystkie 16 przełączników TAK/NIE, opcje podstron oraz weryfikacja rejestrów w trybie ręcznym).',
+    ],
+  },
   {
     version: '1.6.0',
     date: '2027-01-01',

@@ -41,11 +41,14 @@ import {
   isSafeHttpUrl,
   triggerFileDownload,
 } from '../utils/export.ts';
+import { RECON_TOGGLE_HELP } from '../utils/optionHelp.ts';
 import { RECON_DESCRIPTIONS } from '../utils/reconDescriptions.ts';
+import { AppLogo } from './AppLogo.tsx';
 import {
   countEnabledCrawlerFeatures,
   CrawlerSettingsPanel,
 } from './CrawlerSettingsPanel.tsx';
+import { InfoPopover } from './InfoPopover.tsx';
 import {
   countEnabledReconModules,
   RECON_OPTION_SPECS,
@@ -271,20 +274,26 @@ export function ReconView({
       {/* Header & Input Form */}
       <section className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="space-y-1.5 max-w-2xl">
-            <h1
-              className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900"
-              style={{ textWrap: 'balance' }}
-            >
-              Pasywny rekonesans domeny
-            </h1>
-            <p className="text-sm sm:text-[15px] text-slate-600 leading-relaxed">
-              Zbiera publiczne informacje o witrynie i jej właścicielu: dane kontaktowe (telefony,
-              adresy) i identyfikatory firmowe (NIP, REGON, KRS, VAT-EU + Biała Lista VAT, KRS,
-              VIES) z przeszukiwaniem do 1000 podstron partiami i wznawianiem serii, pliki
-              publiczne, nagłówki HTTP, technologie, DNS, SSL/TLS, RDAP/WHOIS, IP/ASN, subdomeny CT
-              oraz Wayback Machine.
-            </p>
+          <div className="flex items-start gap-3.5 max-w-2xl">
+            <AppLogo size={42} className="mt-0.5 hidden sm:inline-flex" />
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex items-center gap-2.5">
+                <AppLogo size={32} className="sm:hidden" />
+                <h1
+                  className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900"
+                  style={{ textWrap: 'balance' }}
+                >
+                  Pasywny rekonesans domeny
+                </h1>
+              </div>
+              <p className="text-sm sm:text-[15px] text-slate-600 leading-relaxed">
+                Zbiera publiczne informacje o witrynie i jej właścicielu: dane kontaktowe (telefony,
+                adresy) i identyfikatory firmowe (NIP, REGON, KRS, VAT-EU + Biała Lista VAT, KRS,
+                VIES) z przeszukiwaniem do 1000 podstron partiami i wznawianiem serii, pliki
+                publiczne, nagłówki HTTP, technologie, DNS, SSL/TLS, RDAP/WHOIS, IP/ASN, subdomeny
+                CT oraz Wayback Machine.
+              </p>
+            </div>
           </div>
 
           {/* Workspace Mode Switch */}
@@ -376,18 +385,26 @@ export function ReconView({
           <div className="flex flex-col gap-3 pt-1 text-xs text-slate-600">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
-                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={crawlSubpages}
-                    onChange={(e) => onCrawlSubpagesChange(e.target.checked)}
-                    disabled={loading}
-                    className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                <div className="inline-flex items-center gap-1">
+                  <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={crawlSubpages}
+                      onChange={(e) => onCrawlSubpagesChange(e.target.checked)}
+                      disabled={loading}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                    />
+                    <span className="font-medium text-slate-700">
+                      Przeszukaj podstrony (partiami)
+                    </span>
+                  </label>
+                  <InfoPopover
+                    title={RECON_TOGGLE_HELP.crawlSubpages.title}
+                    description={RECON_TOGGLE_HELP.crawlSubpages.description}
+                    details={RECON_TOGGLE_HELP.crawlSubpages.details}
+                    tip={RECON_TOGGLE_HELP.crawlSubpages.tip}
                   />
-                  <span className="font-medium text-slate-700">
-                    Przeszukaj podstrony (partiami)
-                  </span>
-                </label>
+                </div>
 
                 {crawlSubpages && (
                   <div className="flex flex-wrap items-center gap-2">
@@ -459,18 +476,26 @@ export function ReconView({
 
             {/* Incremental / Resumable Crawl Row */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/80">
-              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={skipVisited}
-                  onChange={(e) => onSkipVisitedChange(e.target.checked)}
-                  disabled={loading}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+              <div className="inline-flex items-center gap-1">
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={skipVisited}
+                    onChange={(e) => onSkipVisitedChange(e.target.checked)}
+                    disabled={loading}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                  />
+                  <span>
+                    Pomijaj już przeskanowane podstrony tej domeny (dobieraj tylko kolejne serie)
+                  </span>
+                </label>
+                <InfoPopover
+                  title={RECON_TOGGLE_HELP.skipVisited.title}
+                  description={RECON_TOGGLE_HELP.skipVisited.description}
+                  details={RECON_TOGGLE_HELP.skipVisited.details}
+                  tip={RECON_TOGGLE_HELP.skipVisited.tip}
                 />
-                <span>
-                  Pomijaj już przeskanowane podstrony tej domeny (dobieraj tylko kolejne serie)
-                </span>
-              </label>
+              </div>
 
               {visitedCount > 0 && (
                 <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 tabular-nums">
@@ -580,19 +605,27 @@ export function ReconView({
           </div>
 
           <div className="flex flex-col gap-3">
-            <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={manualCheckRegistries}
-                onChange={(e) => setManualCheckRegistries(e.target.checked)}
-                disabled={loading}
-                className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+            <div className="inline-flex items-center gap-1">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={manualCheckRegistries}
+                  onChange={(e) => setManualCheckRegistries(e.target.checked)}
+                  disabled={loading}
+                  className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                />
+                <span>
+                  Automatycznie sprawdź wykryte NIP / KRS / VAT-EU w rejestrach (Biała Lista VAT MF,
+                  KRS, VIES)
+                </span>
+              </label>
+              <InfoPopover
+                title={RECON_TOGGLE_HELP.manualCheckRegistries.title}
+                description={RECON_TOGGLE_HELP.manualCheckRegistries.description}
+                details={RECON_TOGGLE_HELP.manualCheckRegistries.details}
+                tip={RECON_TOGGLE_HELP.manualCheckRegistries.tip}
               />
-              <span>
-                Automatycznie sprawdź wykryte NIP / KRS / VAT-EU w rejestrach (Biała Lista VAT MF,
-                KRS, VIES)
-              </span>
-            </label>
+            </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
