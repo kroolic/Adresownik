@@ -11,9 +11,32 @@ export interface VersionEntry {
   notes: string[];
 }
 
-export const APP_VERSION = '1.5.1';
+const rawGithubEnv =
+  typeof import.meta !== 'undefined' &&
+  typeof (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GITHUB_URL ===
+    'string'
+    ? (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GITHUB_URL?.trim() || ''
+    : '';
+
+export const APP_GITHUB_URL = /^https:\/\/github\.com\/[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+/i.test(
+  rawGithubEnv
+)
+  ? rawGithubEnv
+  : 'https://github.com/adresownik/adresownik';
+
+export const APP_VERSION = '1.6.0';
 
 export const APP_VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.6.0',
+    date: '2027-01-01',
+    title: 'E-maile z subdomen crt.sh, wsparcie podkatalogu na hostingu i link GitHub Open-Source',
+    notes: [
+      'Skaner e-maili dla domeny głównej automatycznie odpytuje Certificate Transparency (crt.sh / CertSpotter), wybiera aktywne subdomeny WWW i pobiera z nich adresy e-mail (wraz z ich podstronami kontaktowymi), wyraźnie oznaczając subdomenę źródłową w tabeli wyników.',
+      'Dodano wsparcie publikacji aplikacji w podkatalogu na hostingu (np. /adresownik/) dzięki względnym ścieżkom zasobów i zapytań API oraz obsłudze zmiennej środowiskowej BASE_PATH po stronie serwera.',
+      'Dodano w opisie aplikacji oraz oknie wersji link do otwartego repozytorium projektu na GitHubie (konfigurowalny przez VITE_GITHUB_URL).',
+    ],
+  },
   {
     version: '1.5.1',
     date: '2026-12-31',

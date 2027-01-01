@@ -2,6 +2,7 @@ import {
   AlertCircle,
   ChevronDown,
   ChevronUp,
+  Code2,
   Download,
   ExternalLink,
   FileCode2,
@@ -67,11 +68,17 @@ import {
   upsertReconRecord,
   upsertScanRecord,
 } from './utils/storage.ts';
+import { APP_GITHUB_URL } from './version.ts';
 
 type InputMode = 'url' | 'manual';
 
 const SUBPAGE_PRESETS = [30, 50, 100, 200, 500, 1000] as const;
 const MAX_SUBPAGES_LIMIT = 1000;
+const DEFAULT_CT_SUBDOMAINS_LIMIT = 15;
+
+function apiUrl(endpoint: string): string {
+  return `./api/${endpoint.replace(/^\/+/, '')}`;
+}
 
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('scanner');
@@ -80,6 +87,7 @@ export default function App() {
   const [inputMode, setInputMode] = useState<InputMode>('url');
   const [urlInput, setUrlInput] = useState('');
   const [crawlSubpages, setCrawlSubpages] = useState(true);
+  const [scanCtSubdomains, setScanCtSubdomains] = useState(true);
   const [maxSubpagesInput, setMaxSubpagesInput] = useState('30');
   const [skipVisited, setSkipVisited] = useState(true);
   const [crawlerConfig, setCrawlerConfig] = useState<CrawlerConfig>(() => loadCrawlerConfig());
@@ -272,7 +280,7 @@ export default function App() {
     };
 
     try {
-      const response = await fetch('/api/extract-stream', {
+      const response = await fetch(apiUrl('extract-stream'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -280,6 +288,8 @@ export default function App() {
           url: trimmed,
           crawlSubpages: effectiveCrawl,
           maxSubpages: effectiveMax,
+          scanCtSubdomains,
+          maxCtSubdomains: DEFAULT_CT_SUBDOMAINS_LIMIT,
           excludeUrls: effectiveSkipVisited ? domainState.visitedUrls : [],
           seedUrls: effectiveSkipVisited ? domainState.pendingUrls : [],
           crawlerConfig,
@@ -423,7 +433,7 @@ export default function App() {
     setActiveView('scanner');
 
     try {
-      const response = await fetch('/api/extract-manual', {
+      const response = await fetch(apiUrl('extract-manual'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -504,7 +514,7 @@ export default function App() {
     setReconPdfLoading(true);
     setReconError(null);
     try {
-      const response = await fetch('/api/recon-pdf', {
+      const response = await fetch(apiUrl('recon-pdf'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ result: report }),
@@ -680,7 +690,7 @@ export default function App() {
     };
 
     try {
-      const response = await fetch('/api/recon-stream', {
+      const response = await fetch(apiUrl('recon-stream'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -844,7 +854,7 @@ export default function App() {
     });
 
     try {
-      const response = await fetch('/api/recon-manual', {
+      const response = await fetch(apiUrl('recon-manual'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -938,7 +948,7 @@ export default function App() {
     setSiteFileData(null);
 
     try {
-      const response = await fetch('/api/inspect-site-file', {
+      const response = await fetch(apiUrl('inspect-site-file'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -1146,9 +1156,26 @@ export default function App() {
                       Wyciągnij adresy e-mail i nazwy adresatów ze strony WWW
                     </h1>
                     <p className="text-sm sm:text-[15px] text-slate-600 leading-relaxed">
-                      Podaj adres witryny, a narzędzie odszuka publiczne adresy e-mail i dopasuje do
-                      nich imiona, nazwiska lub nazwy działów. Ponowne skanowanie tej samej domeny
-                      automatycznie pomija już sprawdzone podstrony i pobiera kolejne.
+                      Podaj adres witryny, a narzędzie odszuka publiczne adresy e-mail (także na
+                      subdomenach wykrytych w{' '}
+                      <span className="font-mono text-xs text-slate-700">crt.sh</span>) i dopasuje
+                      do nich imiona, nazwiska lub nazwy działów. Ponowne skanowanie tej samej
+                      domeny automatycznie pomija już sprawdzone podstrony.
+                    </p>
+                    <p className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
+                        <Code2 className="w-3.5 h-3.5 text-slate-500" />
+                        <span>Projekt open-source:</span>
+                      </span>
+                      <a
+                        href={APP_GITHUB_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-mono text-blue-700 hover:text-blue-900 hover:underline break-all"
+                      >
+                        <span>{APP_GITHUB_URL}</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                      </a>
                     </p>
                   </div>
 
@@ -1322,18 +1349,35 @@ export default function App() {
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/80">
-                        <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={skipVisited}
-                            onChange={(e) => setSkipVisited(e.target.checked)}
-                            disabled={isLoading}
-                            className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
-                          />
-                          <span>
-                            Pomijaj już przeskanowane podstrony tej domeny (dobieraj tylko kolejne)
-                          </span>
-                        </label>
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={scanCtSubdomains}
+                              onChange={(e) => setScanCtSubdomains(e.target.checked)}
+                              disabled={isLoading}
+                              className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                            />
+                            <span className="font-medium text-slate-700">
+                              Pobieraj e-maile także z subdomen znalezionych w{' '}
+                              <span className="font-mono">crt.sh</span> (maks.{' '}
+                              {DEFAULT_CT_SUBDOMAINS_LIMIT} aktywnych)
+                            </span>
+                          </label>
+
+                          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={skipVisited}
+                              onChange={(e) => setSkipVisited(e.target.checked)}
+                              disabled={isLoading}
+                              className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                            />
+                            <span>
+                              Pomijaj już przeskanowane podstrony tej domeny
+                            </span>
+                          </label>
+                        </div>
 
                         {existingDomainState.visitedUrls.length > 0 && (
                           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 tabular-nums">
@@ -1680,6 +1724,22 @@ export default function App() {
                           </span>
                         </>
                       )}
+                      {(currentResult.diagnostics.ctSubdomainsFound ?? 0) > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            Subdomeny crt.sh:{' '}
+                            <span className="text-slate-700">
+                              wykryto {currentResult.diagnostics.ctSubdomainsFound} · sprawdzono{' '}
+                              {currentResult.diagnostics.ctSubdomainsScanned ?? 0} · aktywne{' '}
+                              {currentResult.diagnostics.ctSubdomainsActive ?? 0}
+                              {(currentResult.diagnostics.ctSubdomainEmailsFound ?? 0) > 0
+                                ? ` (+${currentResult.diagnostics.ctSubdomainEmailsFound} adr.)`
+                                : ''}
+                            </span>
+                          </span>
+                        </>
+                      )}
                       {currentResult.diagnostics.retriesPerformed > 0 && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -1780,7 +1840,12 @@ export default function App() {
                                   rel="noopener noreferrer"
                                   className="font-mono text-slate-700 hover:text-blue-700 hover:underline truncate inline-flex items-center gap-1"
                                 >
-                                  <span className="truncate">{formatShortPath(page.url)}</span>
+                                  <span className="truncate">
+                                    {formatShortPath(
+                                      page.url,
+                                      formatHost(currentResult.finalUrl || currentResult.targetUrl)
+                                    )}
+                                  </span>
                                   <ExternalLink className="w-3 h-3 shrink-0 text-slate-400" />
                                 </a>
                               ) : (
@@ -1823,6 +1888,7 @@ export default function App() {
                     <ContactsTable
                       contacts={currentResult.contacts}
                       siteName={currentResult.siteName}
+                      primaryHost={formatHost(currentResult.finalUrl || currentResult.targetUrl)}
                       onUpdateContact={handleUpdateContact}
                     />
                   )}

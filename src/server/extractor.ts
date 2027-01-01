@@ -18,6 +18,7 @@ import {
   setCachedRobotsPolicy,
   type ParsedRobotsPolicy,
 } from './robots.ts';
+import { deriveApexDomain, inspectCtSubdomains } from './reconExtra.ts';
 import {
   isSameSiteHostname,
   normalizeUrlInput,
@@ -1406,9 +1407,70 @@ export function extractContactsFromHtml(
 }
 
 export const MAX_ALLOWED_SUBPAGES = 1000;
+export const MAX_ALLOWED_CT_SUBDOMAINS = 30;
+export const DEFAULT_CT_SUBDOMAINS = 15;
 const MAX_QUEUE_SIZE = 5000;
 const MAX_PENDING_RETURN = 2500;
 const MAX_TOTAL_CRAWL_MS = 360_000; // 6-minute upper bound for large 1000-page runs
+
+const NON_WEB_SUBDOMAIN_LABEL =
+  /^(?:mail|smtp|pop|pop3|imap|webmail|mx\d*|ns\d*|dns\d*|autodiscover|autoconfig|cpanel|whm|webdisk|cpcontacts|cpcalendars|ftp|sftp|ssh|vpn|sip|lyncdiscover|msoid|enterpriseregistration|enterpriseenrollment|_dmarc|_domainkey|dkim|spf|cdn\d*|static\d*|img\d*|images\d*|assets\d*|files\d*|s3|ws\d*|staging|dev\d*|test\d*|qa\d*|uat|sandbox|localhost)$/i;
+
+const PRIORITY_WEB_SUBDOMAIN_LABEL =
+  /^(?:kontakt|contact|biuro|office|sklep|shop|store|blog|info|o-nas|about|kariera|praca|hr|rekrutacja|pomoc|help|support|press|media|news|aktualnosci|portal|edu|akademia|fundacja|b2b|oferta|serwis|cert|csirt|pl|en|app)$/i;
+
+const VALID_SUBDOMAIN_HOST_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+function prioritizeSubdomainsForEmailScan(
+  rawSubdomains: string[],
+  primaryHost: string,
+  apexDomain: string,
+  maxCount: number
+): string[] {
+  const normApex = apexDomain.toLowerCase().replace(/^www\./, '');
+  const normPrimary = primaryHost.toLowerCase().replace(/^www\./, '');
+  const deduped = new Map<string, { host: string; score: number }>();
+
+  for (const raw of rawSubdomains) {
+    const cleaned = raw.trim().toLowerCase().replace(/^\*\./, '').replace(/\.$/, '');
+    if (!cleaned || cleaned.length > 253 || !VALID_SUBDOMAIN_HOST_RE.test(cleaned)) continue;
+    if (cleaned !== normApex && !cleaned.endsWith(`.${normApex}`)) continue;
+
+    const canonical = cleaned.replace(/^www\./, '');
+    if (canonical === normPrimary) continue;
+
+    const prefix = canonical === normApex ? '' : canonical.slice(0, -(normApex.length + 1));
+    if (prefix) {
+      const labels = prefix.split('.');
+      if (labels.some((lbl) => NON_WEB_SUBDOMAIN_LABEL.test(lbl))) continue;
+    }
+
+    const labels = prefix ? prefix.split('.') : [];
+    let score = 30;
+    if (canonical === normApex) {
+      score = 95;
+    } else if (labels.length === 1) {
+      score += 20;
+      if (PRIORITY_WEB_SUBDOMAIN_LABEL.test(labels[0])) score += 40;
+      if (/^[a-z]{2,16}$/.test(labels[0])) score += 10;
+    } else {
+      score -= Math.min(20, (labels.length - 1) * 10);
+      if (labels.some((lbl) => PRIORITY_WEB_SUBDOMAIN_LABEL.test(lbl))) score += 20;
+    }
+    if (labels.some((lbl) => /\d{3,}|^[0-9a-f]{8,}$/.test(lbl))) score -= 25;
+
+    const existing = deduped.get(canonical);
+    if (!existing || score > existing.score || (!cleaned.startsWith('www.') && existing.host.startsWith('www.'))) {
+      deduped.set(canonical, { host: canonical, score });
+    }
+  }
+
+  return Array.from(deduped.values())
+    .sort((a, b) => b.score - a.score || a.host.localeCompare(b.host))
+    .slice(0, maxCount)
+    .map((entry) => entry.host);
+}
 
 export function sanitizeCrawlerConfig(raw?: Partial<CrawlerConfig>): CrawlerConfig {
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -1456,6 +1518,8 @@ export interface ExtractionRunOptions {
   signal?: AbortSignal;
   excludeUrls?: string[];
   seedUrls?: string[];
+  scanCtSubdomains?: boolean;
+  maxCtSubdomains?: number;
   crawlerConfig?: Partial<CrawlerConfig>;
   onProgress?: (progress: ExtractionProgress, partialResult?: ExtractionResult) => void;
 }
@@ -1641,7 +1705,12 @@ export async function runWebsiteExtraction(
     cookiesStored: 0,
     apiEndpointsChecked: 0,
     apiEmailsFound: 0,
+    ctSubdomainsFound: 0,
+    ctSubdomainsScanned: 0,
+    ctSubdomainsActive: 0,
+    ctSubdomainEmailsFound: 0,
   };
+  let ctSubdomainsDiscovered: string[] = [];
 
   const makeFetchOptions = (
     expectMode: 'html' | 'json' | 'text' = 'html'
@@ -1981,6 +2050,7 @@ export async function runWebsiteExtraction(
       pendingUrls: getPendingUrlsSnapshot(queueMap),
       skippedAlreadyScanned,
       diagnostics: { ...diagnostics },
+      ctSubdomainsDiscovered: ctSubdomainsDiscovered.length > 0 ? [...ctSubdomainsDiscovered] : undefined,
     };
   };
 
@@ -1991,6 +2061,245 @@ export async function runWebsiteExtraction(
     }
     return n;
   };
+
+  // 2B. Certificate Transparency (crt.sh) Subdomain Email Discovery
+  const scanCtSubdomains = options?.scanCtSubdomains === true;
+  const maxCtSubdomains = Math.max(
+    0,
+    Math.min(
+      MAX_ALLOWED_CT_SUBDOMAINS,
+      Math.floor(
+        typeof options?.maxCtSubdomains === 'number' && Number.isFinite(options.maxCtSubdomains)
+          ? options.maxCtSubdomains
+          : DEFAULT_CT_SUBDOMAINS
+      )
+    )
+  );
+
+  if (scanCtSubdomains && maxCtSubdomains > 0 && !signal?.aborted) {
+    const apexDomain = deriveApexDomain(finalParsed.hostname);
+    if (apexDomain && apexDomain.includes('.')) {
+      onProgress?.(
+        {
+          scannedPages: pagesScanned.length,
+          targetPages: Math.max(pagesScanned.length + 1, pagesScanned.length + clampedSubpages),
+          discoveredQueue: queueMap.size,
+          batchIndex: 0,
+          batchSize: effectiveBatchSize,
+          emailsFound: mergedContacts.size,
+          namedFound: countNamed(),
+          currentUrls: [`crt.sh: *.${apexDomain}`],
+          elapsedMs: Date.now() - startedAt,
+          phase: 'subdomains',
+          statusNote: `Wyszukiwanie subdomen *.${apexDomain} w crt.sh...`,
+        },
+        pagesScanned.length > 0 ? buildSnapshot(false) : undefined
+      );
+
+      try {
+        const ctInfo = await inspectCtSubdomains(apexDomain, signal);
+        if (ctInfo.available && ctInfo.subdomains.length > 0 && !signal?.aborted) {
+          ctSubdomainsDiscovered = ctInfo.subdomains.slice(0, 150);
+          diagnostics.ctSubdomainsFound = ctInfo.totalUniqueSubdomains;
+
+          const prioritizedSubs = prioritizeSubdomainsForEmailScan(
+            ctInfo.subdomains,
+            finalParsed.hostname,
+            apexDomain,
+            maxCtSubdomains
+          ).filter((sub) => {
+            const subCanon = canonicalizeUrl(`https://${sub}/`, config.urlNormalizationEnabled);
+            return !visited.has(subCanon);
+          });
+
+          const subBatchSize = Math.min(5, Math.max(3, config.concurrency));
+          for (let offset = 0; offset < prioritizedSubs.length; offset += subBatchSize) {
+            if (signal?.aborted) break;
+            if (Date.now() - startedAt > MAX_TOTAL_CRAWL_MS) break;
+
+            const slice = prioritizedSubs.slice(offset, offset + subBatchSize);
+            onProgress?.(
+              {
+                scannedPages: pagesScanned.length,
+                targetPages: Math.max(
+                  pagesScanned.length + slice.length,
+                  pagesScanned.length + clampedSubpages
+                ),
+                discoveredQueue: queueMap.size,
+                batchIndex: 0,
+                batchSize: slice.length,
+                emailsFound: mergedContacts.size,
+                namedFound: countNamed(),
+                currentUrls: slice.map((s) => `https://${s}`),
+                elapsedMs: Date.now() - startedAt,
+                phase: 'subdomains',
+                statusNote: `Pobieranie e-maili z subdomen crt.sh (${Math.min(offset + slice.length, prioritizedSubs.length)}/${prioritizedSubs.length})...`,
+              },
+              pagesScanned.length > 0 ? buildSnapshot(false) : undefined
+            );
+
+            const subOutcomes = await Promise.allSettled(
+              slice.map(async (subHost) => {
+                const subRootUrl = `https://${subHost}/`;
+                const subCanon = canonicalizeUrl(subRootUrl, config.urlNormalizationEnabled);
+                visited.add(subCanon);
+                diagnostics.ctSubdomainsScanned = (diagnostics.ctSubdomainsScanned ?? 0) + 1;
+
+                // Respect robots.txt per subdomain when enabled
+                let subRobots: ParsedRobotsPolicy | null = null;
+                if (config.respectRobotsTxt) {
+                  const cachedSubRobots = getCachedRobotsPolicy(`https://${subHost}`, effectiveUserAgent);
+                  if (cachedSubRobots) {
+                    subRobots = cachedSubRobots;
+                  } else {
+                    try {
+                      const rRes = await safeFetchHtml(`https://${subHost}/robots.txt`, {
+                        ...makeFetchOptions('text'),
+                        connectTimeoutMs: 2500,
+                        readTimeoutMs: 2500,
+                        retryBackoffEnabled: false,
+                      });
+                      subRobots = parseRobotsTxt(rRes.html, `https://${subHost}`, effectiveUserAgent);
+                      setCachedRobotsPolicy(`https://${subHost}`, effectiveUserAgent, subRobots);
+                    } catch {
+                      subRobots = {
+                        origin: `https://${subHost}`,
+                        found: false,
+                        fetchedAt: Date.now(),
+                        rules: [],
+                        crawlDelayMs: null,
+                        sitemaps: [],
+                      };
+                      setCachedRobotsPolicy(`https://${subHost}`, effectiveUserAgent, subRobots);
+                    }
+                  }
+                  if (!isUrlAllowedByRobots(subRobots, new URL(subRootUrl))) {
+                    diagnostics.robotsBlockedCount += 1;
+                    return null;
+                  }
+                }
+
+                const fetched = await safeFetchHtml(subRootUrl, {
+                  ...makeFetchOptions('html'),
+                  connectTimeoutMs: Math.min(4500, config.connectTimeoutMs),
+                  readTimeoutMs: Math.min(6000, config.readTimeoutMs),
+                  retryBackoffEnabled: false,
+                });
+
+                const finalSubParsed = new URL(fetched.finalUrl);
+                // Ensure redirect stayed within the same apex domain
+                const finalSubApex = deriveApexDomain(finalSubParsed.hostname);
+                if (finalSubApex !== apexDomain) {
+                  return null;
+                }
+
+                const finalSubCanon = canonicalizeUrl(fetched.finalUrl, config.urlNormalizationEnabled);
+                visited.add(finalSubCanon);
+
+                const parsed = extractContactsFromHtml(
+                  fetched.html,
+                  fetched.finalUrl,
+                  finalSubParsed.hostname
+                );
+
+                // Also inspect up to 2 high-priority contact/team pages on this active subdomain
+                const extraContactPages: Array<{
+                  url: string;
+                  title: string;
+                  contacts: CandidateEntry[];
+                }> = [];
+
+                const topContactLinks = parsed.discoveredLinks
+                  .filter((lnk) => lnk.score >= 70)
+                  .slice(0, 2);
+
+                for (const contactLink of topContactLinks) {
+                  if (signal?.aborted) break;
+                  try {
+                    const linkParsed = new URL(contactLink.url);
+                    if (!isSameSiteHostname(finalSubParsed, linkParsed)) continue;
+                    const linkCanon = canonicalizeUrl(contactLink.url, config.urlNormalizationEnabled);
+                    if (visited.has(linkCanon)) continue;
+                    if (config.respectRobotsTxt && subRobots && !isUrlAllowedByRobots(subRobots, linkParsed)) {
+                      diagnostics.robotsBlockedCount += 1;
+                      continue;
+                    }
+                    visited.add(linkCanon);
+
+                    const cFetch = await safeFetchHtml(contactLink.url, {
+                      ...makeFetchOptions('html'),
+                      connectTimeoutMs: Math.min(4500, config.connectTimeoutMs),
+                      readTimeoutMs: Math.min(6000, config.readTimeoutMs),
+                      retryBackoffEnabled: false,
+                    });
+                    const cFinalParsed = new URL(cFetch.finalUrl);
+                    if (deriveApexDomain(cFinalParsed.hostname) !== apexDomain) continue;
+                    visited.add(canonicalizeUrl(cFetch.finalUrl, config.urlNormalizationEnabled));
+
+                    const cParsed = extractContactsFromHtml(
+                      cFetch.html,
+                      cFetch.finalUrl,
+                      cFinalParsed.hostname
+                    );
+                    extraContactPages.push({
+                      url: cFetch.finalUrl,
+                      title: cParsed.pageTitle,
+                      contacts: cParsed.contacts,
+                    });
+                  } catch {
+                    // ignore unreachable contact subpage on subdomain
+                  }
+                }
+
+                return {
+                  url: fetched.finalUrl,
+                  title: parsed.pageTitle,
+                  contacts: parsed.contacts,
+                  extraContactPages,
+                };
+              })
+            );
+
+            for (const outcome of subOutcomes) {
+              if (outcome.status !== 'fulfilled' || !outcome.value) continue;
+              const entry = outcome.value;
+              diagnostics.ctSubdomainsActive = (diagnostics.ctSubdomainsActive ?? 0) + 1;
+
+              let newlyAdded = 0;
+              for (const contact of entry.contacts) {
+                if (!mergedContacts.has(contact.email)) newlyAdded += 1;
+                mergeCandidate(mergedContacts, contact);
+              }
+              pagesScanned.push({
+                url: entry.url,
+                title: entry.title,
+                status: 'ok',
+                emailsFound: entry.contacts.length,
+              });
+
+              for (const extra of entry.extraContactPages) {
+                for (const contact of extra.contacts) {
+                  if (!mergedContacts.has(contact.email)) newlyAdded += 1;
+                  mergeCandidate(mergedContacts, contact);
+                }
+                pagesScanned.push({
+                  url: extra.url,
+                  title: extra.title,
+                  status: 'ok',
+                  emailsFound: extra.contacts.length,
+                });
+              }
+
+              diagnostics.ctSubdomainEmailsFound =
+                (diagnostics.ctSubdomainEmailsFound ?? 0) + newlyAdded;
+            }
+          }
+        }
+      } catch {
+        // CT lookup unavailable — proceed cleanly with main domain crawl
+      }
+    }
+  }
 
   let subpagesFetched = 0;
   let batchIndex = 0;
@@ -2188,6 +2497,7 @@ export async function runWebsiteExtraction(
     pendingUrls: getPendingUrlsSnapshot(queueMap),
     skippedAlreadyScanned,
     diagnostics,
+    ctSubdomainsDiscovered: ctSubdomainsDiscovered.length > 0 ? ctSubdomainsDiscovered : undefined,
   };
 }
 

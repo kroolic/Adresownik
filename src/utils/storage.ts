@@ -220,6 +220,13 @@ export function mergeExtractionResults(
     pageMap.set(p.url || p.title, p);
   }
 
+  const mergedSubdomains = Array.from(
+    new Set([
+      ...(previous.ctSubdomainsDiscovered || []),
+      ...(incoming.ctSubdomainsDiscovered || []),
+    ])
+  );
+
   return {
     ...incoming,
     finalUrl: incoming.finalUrl || previous.finalUrl,
@@ -227,6 +234,7 @@ export function mergeExtractionResults(
     pagesScanned: Array.from(pageMap.values()),
     contacts: mergedContacts,
     pendingUrls: incoming.pendingUrls ?? [],
+    ctSubdomainsDiscovered: mergedSubdomains.length > 0 ? mergedSubdomains : undefined,
   };
 }
 

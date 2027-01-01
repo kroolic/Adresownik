@@ -32,6 +32,7 @@ type SortDirection = 'asc' | 'desc';
 interface ContactsTableProps {
   contacts: ExtractedContact[];
   siteName: string;
+  primaryHost?: string;
   onUpdateContact: (email: string, updates: { recipientName: string; role: string }) => void;
 }
 
@@ -56,7 +57,12 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function ContactsTable({ contacts, siteName, onUpdateContact }: ContactsTableProps) {
+export function ContactsTable({
+  contacts,
+  siteName,
+  primaryHost,
+  onUpdateContact,
+}: ContactsTableProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterMode>('all');
   const [sortColumn, setSortColumn] = useState<SortColumn | null>(null);
@@ -129,15 +135,15 @@ export function ContactsTable({ contacts, siteName, onUpdateContact }: ContactsT
         valA = `${labelCategory(a.category)} ${labelNameSource(a.nameSource)}`;
         valB = `${labelCategory(b.category)} ${labelNameSource(b.nameSource)}`;
       } else if (sortColumn === 'sourceUrl') {
-        valA = formatShortPath(a.sourceUrl);
-        valB = formatShortPath(b.sourceUrl);
+        valA = formatShortPath(a.sourceUrl, primaryHost);
+        valB = formatShortPath(b.sourceUrl, primaryHost);
       }
 
       const cmp = valA.localeCompare(valB, 'pl', { sensitivity: 'base' });
       if (cmp !== 0) return cmp * dir;
       return a.email.localeCompare(b.email, 'pl');
     });
-  }, [contacts, filter, query, sortColumn, sortDirection]);
+  }, [contacts, filter, query, sortColumn, sortDirection, primaryHost]);
 
   const activeSelection = useMemo(() => {
     const selected = filteredContacts.filter((c) => selectedEmails.has(c.email));
@@ -570,7 +576,9 @@ export function ContactsTable({ contacts, siteName, onUpdateContact }: ContactsT
                             className="inline-flex items-center gap-1 text-xs font-mono text-slate-600 hover:text-blue-700 hover:underline max-w-[200px]"
                             title={contact.sourceUrl}
                           >
-                            <span className="truncate">{formatShortPath(contact.sourceUrl)}</span>
+                            <span className="truncate">
+                              {formatShortPath(contact.sourceUrl, primaryHost)}
+                            </span>
                             <ExternalLink className="w-3 h-3 shrink-0 text-slate-400" />
                           </a>
                         ) : (

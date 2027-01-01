@@ -58,6 +58,10 @@ export interface CrawlDiagnostics {
   cookiesStored: number;
   apiEndpointsChecked: number;
   apiEmailsFound: number;
+  ctSubdomainsFound?: number;
+  ctSubdomainsScanned?: number;
+  ctSubdomainsActive?: number;
+  ctSubdomainEmailsFound?: number;
 }
 
 export interface ExtractedContact {
@@ -93,6 +97,7 @@ export interface ExtractionResult {
   pendingUrls?: string[];
   skippedAlreadyScanned?: number;
   diagnostics?: CrawlDiagnostics;
+  ctSubdomainsDiscovered?: string[];
 }
 
 export interface ExtractionProgress {
@@ -105,7 +110,7 @@ export interface ExtractionProgress {
   namedFound: number;
   currentUrls: string[];
   elapsedMs: number;
-  phase: 'robots' | 'api' | 'entry' | 'batch' | 'finalizing';
+  phase: 'robots' | 'api' | 'entry' | 'subdomains' | 'batch' | 'finalizing';
   statusNote?: string;
 }
 
@@ -118,6 +123,8 @@ export interface ExtractionRequest {
   url: string;
   crawlSubpages: boolean;
   maxSubpages: number;
+  scanCtSubdomains?: boolean;
+  maxCtSubdomains?: number;
   excludeUrls?: string[];
   seedUrls?: string[];
   crawlerConfig?: Partial<CrawlerConfig>;

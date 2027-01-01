@@ -2,6 +2,8 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  DEFAULT_CT_SUBDOMAINS,
+  MAX_ALLOWED_CT_SUBDOMAINS,
   MAX_ALLOWED_SUBPAGES,
   runManualContentExtraction,
   runWebsiteExtraction,
@@ -54,6 +56,21 @@ function parseMaxSubpages(raw: unknown): number {
   return Math.max(0, Math.min(MAX_ALLOWED_SUBPAGES, Math.floor(num)));
 }
 
+function parseMaxCtSubdomains(raw: unknown): number {
+  const num =
+    typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : DEFAULT_CT_SUBDOMAINS;
+  if (!Number.isFinite(num)) return DEFAULT_CT_SUBDOMAINS;
+  return Math.max(0, Math.min(MAX_ALLOWED_CT_SUBDOMAINS, Math.floor(num)));
+}
+
+function normalizeBasePath(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed || trimmed === '/') return '';
+  const withLead = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  const cleaned = withLead.replace(/\/+$/, '');
+  return /^\/[a-zA-Z0-9/_-]+$/.test(cleaned) ? cleaned : '';
+}
+
 function parseUrlList(raw: unknown, maxItems: number): string[] {
   if (!Array.isArray(raw)) return [];
   const out: string[] = [];
@@ -68,18 +85,21 @@ function parseUrlList(raw: unknown, maxItems: number): string[] {
 
 async function startServer() {
   const app = express();
+  const basePath = normalizeBasePath(process.env.BASE_PATH);
+  const apiRouter = express.Router();
+
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   const defaultJsonParser = express.json({ limit: '2mb' });
-  app.use((req, res, next) => {
-    if (req.path === '/api/recon-pdf') {
+  apiRouter.use((req, res, next) => {
+    if (req.path === '/recon-pdf') {
       next();
       return;
     }
     defaultJsonParser(req, res, next);
   });
 
-  app.post('/api/extract', async (req, res) => {
+  apiRouter.post('/extract', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (isRateLimited(clientIp)) {
       res.status(429).json({
@@ -92,6 +112,8 @@ async function startServer() {
     const rawUrl = typeof body?.url === 'string' ? body.url : '';
     const crawlSubpages = body?.crawlSubpages !== false;
     const maxSubpages = parseMaxSubpages(body?.maxSubpages);
+    const scanCtSubdomains = body?.scanCtSubdomains !== false;
+    const maxCtSubdomains = parseMaxCtSubdomains(body?.maxCtSubdomains);
     const excludeUrls = parseUrlList(body?.excludeUrls, 5000);
     const seedUrls = parseUrlList(body?.seedUrls, 2500);
     const crawlerConfig = sanitizeCrawlerConfig(
@@ -113,6 +135,8 @@ async function startServer() {
         signal: controller.signal,
         excludeUrls,
         seedUrls,
+        scanCtSubdomains,
+        maxCtSubdomains,
         crawlerConfig,
       });
       res.json(result);
@@ -127,7 +151,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/extract-stream', async (req, res) => {
+  apiRouter.post('/extract-stream', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (isRateLimited(clientIp)) {
       res.status(429).json({
@@ -140,6 +164,8 @@ async function startServer() {
     const rawUrl = typeof body?.url === 'string' ? body.url : '';
     const crawlSubpages = body?.crawlSubpages !== false;
     const maxSubpages = parseMaxSubpages(body?.maxSubpages);
+    const scanCtSubdomains = body?.scanCtSubdomains !== false;
+    const maxCtSubdomains = parseMaxCtSubdomains(body?.maxCtSubdomains);
     const excludeUrls = parseUrlList(body?.excludeUrls, 5000);
     const seedUrls = parseUrlList(body?.seedUrls, 2500);
     const crawlerConfig = sanitizeCrawlerConfig(
@@ -177,6 +203,8 @@ async function startServer() {
         signal: controller.signal,
         excludeUrls,
         seedUrls,
+        scanCtSubdomains,
+        maxCtSubdomains,
         crawlerConfig,
         onProgress: (progress, partialResult) => {
           writeEvent({ type: 'progress', progress, partialResult });
@@ -198,7 +226,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/extract-manual', (req, res) => {
+  apiRouter.post('/extract-manual', (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (isRateLimited(clientIp)) {
       res.status(429).json({
@@ -234,7 +262,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/inspect-site-file', async (req, res) => {
+  apiRouter.post('/inspect-site-file', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (isRateLimited(clientIp)) {
       res.status(429).json({
@@ -281,7 +309,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/recon', async (req, res) => {
+  apiRouter.post('/recon', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (isRateLimited(clientIp)) {
       res.status(429).json({
@@ -335,7 +363,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/recon-stream', async (req, res) => {
+  apiRouter.post('/recon-stream', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (isRateLimited(clientIp)) {
       res.status(429).json({
@@ -412,7 +440,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/recon-manual', async (req, res) => {
+  apiRouter.post('/recon-manual', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (isRateLimited(clientIp)) {
       res.status(429).json({
@@ -458,7 +486,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/recon-pdf', express.json({ limit: '5mb' }), async (req, res) => {
+  apiRouter.post('/recon-pdf', express.json({ limit: '5mb' }), async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (isRateLimited(clientIp)) {
       res.status(429).json({
@@ -492,6 +520,14 @@ async function startServer() {
     }
   });
 
+  app.use('/api', apiRouter);
+  if (basePath) {
+    app.use(`${basePath}/api`, apiRouter);
+    app.get(basePath, (_req, res) => {
+      res.redirect(302, `${basePath}/`);
+    });
+  }
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -501,14 +537,17 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
+    if (basePath) {
+      app.use(basePath, express.static(distDir));
+    }
     app.use(express.static(distDir));
-    app.get(/^\/(?!api\/).*/, (_req, res) => {
+    app.get(/^(?!\/(?:[^/]+\/)?api\/).*/, (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Server listening on http://0.0.0.0:${PORT}${basePath || '/'}`);
   });
 }
 

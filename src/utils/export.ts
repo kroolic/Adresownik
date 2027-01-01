@@ -14,11 +14,17 @@ export function isSafeEmail(email: string): boolean {
   return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,24}$/.test(email);
 }
 
-export function formatShortPath(url: string): string {
+export function formatShortPath(url: string, primaryHost?: string): string {
   if (!url) return 'Wklejona treść';
   try {
     const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const baseHost = primaryHost ? primaryHost.toLowerCase().replace(/^www\./, '') : '';
     const path = parsed.pathname === '/' ? '/' : parsed.pathname.replace(/\/$/, '');
+    if (baseHost && host && host !== baseHost) {
+      const combined = path === '/' ? host : `${host}${path}`;
+      return combined.length > 42 ? `${combined.slice(0, 39)}...` : combined;
+    }
     return path.length > 36 ? `${path.slice(0, 33)}...` : path;
   } catch {
     return url;
