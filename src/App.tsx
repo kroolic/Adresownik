@@ -88,9 +88,42 @@ const MAX_CT_SUBDOMAINS_LIMIT = 100;
 const DEFAULT_CT_SUBDOMAINS_LIMIT = 20;
 const THEME_STORAGE_KEY = 'adresownik_theme_v1';
 
+function getRuntimeBasePath(): string {
+  if (typeof window !== 'undefined' && window.location?.pathname) {
+    const pathname = window.location.pathname;
+    if (pathname === '/' || pathname === '/index.html') {
+      return '';
+    }
+    const dir = pathname.endsWith('/')
+      ? pathname.replace(/\/+$/, '')
+      : pathname.replace(/\/[^/]*$/, '');
+    // Single-segment subpath without trailing slash (e.g. /adresownik)
+    if (!dir && /^\/[a-zA-Z0-9._-]+$/.test(pathname) && !pathname.includes('.')) {
+      return pathname;
+    }
+    return dir;
+  }
+  const envBase = (import.meta.env.BASE_URL || '/').replace(/^\.\//, '/').replace(/\/+$/, '');
+  return envBase === '.' ? '' : envBase;
+}
+
 function apiUrl(endpoint: string): string {
-  const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+  const base = getRuntimeBasePath();
   return `${base}/api/${endpoint.replace(/^\/+/, '')}`;
+}
+
+function formatBackendUnavailableMessage(status?: number, contentType?: string, path?: string): string {
+  const endpointHint = path ? ` (${path})` : '';
+  if (contentType && /text\/html/i.test(contentType)) {
+    return `Serwer zwrócił stronę HTML zamiast API${endpointHint}. Na hostingu nie działa backend Node.js (server.ts) albo serwer WWW nie przekierowuje ścieżki /api/ do aplikacji Node.js.`;
+  }
+  if (status === 404 || status === 405) {
+    return `Brak endpointu API (HTTP ${status}${endpointHint}). Upewnij się, że na hostingu uruchomiony jest serwer Node.js (server.ts), a nie tylko statyczne pliki z folderu dist/.`;
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return `Serwer pośredniczący (proxy) zwrócił błąd HTTP ${status}${endpointHint}. Sprawdź, czy proces Node.js aplikacji jest uruchomiony i nie przekroczył limitu czasu.`;
+  }
+  return `Brak połączenia z serwerem analizy${endpointHint}. Jeśli aplikacja została wgrana na hosting, upewnij się, że uruchomiono backend Node.js (server.ts) i przekierowano ruch na port aplikacji.`;
 }
 
 export default function App() {
@@ -379,34 +412,91 @@ export default function App() {
       return incoming;
     };
 
+    const requestPayload = {
+      url: trimmed,
+      crawlSubpages: effectiveCrawl,
+      maxSubpages: effectiveMax,
+      scanCtSubdomains,
+      maxCtSubdomains: scanCtSubdomains
+        ? Math.max(1, parsedCtSubdomains || DEFAULT_CT_SUBDOMAINS_LIMIT)
+        : 0,
+      excludeUrls: effectiveSkipVisited ? domainState.visitedUrls : [],
+      seedUrls: effectiveSkipVisited ? domainState.pendingUrls : [],
+      crawlerConfig,
+    };
+
+    const tryFallbackExtract = async (): Promise<boolean> => {
+      const fallbackUrl = apiUrl('extract');
+      try {
+        const res = await fetch(fallbackUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify(requestPayload),
+        });
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok) {
+          const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+          setErrorMessage(
+            errPayload.error || formatBackendUnavailableMessage(res.status, ct, fallbackUrl)
+          );
+          return true;
+        }
+        if (/text\/html/i.test(ct) || !/json/i.test(ct)) {
+          setErrorMessage(formatBackendUnavailableMessage(res.status, ct, fallbackUrl));
+          return true;
+        }
+        const data = (await res.json()) as ExtractionResult;
+        receivedDone = true;
+        const combined = combineWithBase(data);
+        commitFinalResult(combined, isResuming && baseRecord ? baseRecord.id : null);
+        return true;
+      } catch (fallbackErr) {
+        if (fallbackErr instanceof Error && fallbackErr.name === 'AbortError') {
+          throw fallbackErr;
+        }
+        return false;
+      }
+    };
+
+    const streamUrl = apiUrl('extract-stream');
+    let streamErrorReported = false;
+
     try {
-      const response = await fetch(apiUrl('extract-stream'), {
+      const response = await fetch(streamUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
-        body: JSON.stringify({
-          url: trimmed,
-          crawlSubpages: effectiveCrawl,
-          maxSubpages: effectiveMax,
-          scanCtSubdomains,
-          maxCtSubdomains: scanCtSubdomains
-            ? Math.max(1, parsedCtSubdomains || DEFAULT_CT_SUBDOMAINS_LIMIT)
-            : 0,
-          excludeUrls: effectiveSkipVisited ? domainState.visitedUrls : [],
-          seedUrls: effectiveSkipVisited ? domainState.pendingUrls : [],
-          crawlerConfig,
-        }),
+        body: JSON.stringify(requestPayload),
       });
+      const responseCt = response.headers.get('content-type') || '';
 
       if (!response.ok) {
         const errPayload = (await response.json().catch(() => ({}))) as { error?: string };
-        setErrorMessage(errPayload.error || 'Nie udało się przeskanować podanej strony.');
+        if (errPayload.error) {
+          setErrorMessage(errPayload.error);
+          return;
+        }
+        // Some proxies reject streaming endpoints; try classic JSON endpoint once
+        if (response.status >= 500 || response.status === 405) {
+          const handled = await tryFallbackExtract();
+          if (handled) return;
+        }
+        setErrorMessage(formatBackendUnavailableMessage(response.status, responseCt, streamUrl));
+        return;
+      }
+
+      if (/text\/html/i.test(responseCt)) {
+        setErrorMessage(formatBackendUnavailableMessage(response.status, responseCt, streamUrl));
         return;
       }
 
       const reader = response.body?.getReader();
       if (!reader) {
-        setErrorMessage('Przeglądarka nie obsługuje strumieniowego odczytu wyników.');
+        const handled = await tryFallbackExtract();
+        if (!handled) {
+          setErrorMessage('Przeglądarka nie obsługuje strumieniowego odczytu wyników.');
+        }
         return;
       }
 
@@ -443,6 +533,7 @@ export default function App() {
             const combined = combineWithBase(event.result);
             commitFinalResult(combined, isResuming && baseRecord ? baseRecord.id : null);
           } else if (event.type === 'error') {
+            streamErrorReported = true;
             setErrorMessage(event.error);
           }
         }
@@ -457,10 +548,19 @@ export default function App() {
             const combined = combineWithBase(event.result);
             commitFinalResult(combined, isResuming && baseRecord ? baseRecord.id : null);
           } else if (event.type === 'error') {
+            streamErrorReported = true;
             setErrorMessage(event.error);
           }
         } catch {
           // ignore partial trailing fragment
+        }
+      }
+
+      // Stream ended cleanly on proxy/CDN without delivering a 'done' or 'error' event
+      if (!receivedDone && !streamErrorReported) {
+        const handled = await tryFallbackExtract();
+        if (!handled) {
+          setErrorMessage(formatBackendUnavailableMessage(undefined, undefined, streamUrl));
         }
       }
     } catch (err) {
@@ -478,9 +578,11 @@ export default function App() {
           commitFinalResult(stoppedResult, isResuming && baseRecord ? baseRecord.id : null);
         }
       } else {
-        setErrorMessage(
-          'Brak połączenia z serwerem analizy. Sprawdź połączenie i spróbuj ponownie.'
-        );
+        // Proxy/CDN often breaks NDJSON chunked streams; automatically fall back to non-streaming /api/extract
+        const handled = await tryFallbackExtract().catch(() => false);
+        if (!handled) {
+          setErrorMessage(formatBackendUnavailableMessage(undefined, undefined, streamUrl));
+        }
       }
     } finally {
       if (abortControllerRef.current === controller) {
@@ -894,32 +996,88 @@ export default function App() {
       return incoming;
     };
 
+    const reconPayload = {
+      url: target,
+      userAgent: crawlerConfig.customUserAgentEnabled ? crawlerConfig.userAgent : undefined,
+      config: effectiveReconConfig,
+      crawlSubpages: effectiveCrawl,
+      maxSubpages: effectiveMax,
+      excludeUrls: effectiveSkipVisited ? domainState.visitedUrls : [],
+      seedUrls: effectiveSkipVisited ? domainState.pendingUrls : [],
+      crawlerConfig,
+    };
+
+    const tryFallbackRecon = async (): Promise<boolean> => {
+      const fallbackUrl = apiUrl('recon');
+      try {
+        const res = await fetch(fallbackUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify(reconPayload),
+        });
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok) {
+          const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+          setReconError(
+            errPayload.error || formatBackendUnavailableMessage(res.status, ct, fallbackUrl)
+          );
+          return true;
+        }
+        if (/text\/html/i.test(ct) || !/json/i.test(ct)) {
+          setReconError(formatBackendUnavailableMessage(res.status, ct, fallbackUrl));
+          return true;
+        }
+        const data = (await res.json()) as DomainReconResult;
+        receivedDone = true;
+        const combined = combineWithBase(data);
+        commitReconResult(combined, isResuming && baseRecord ? baseRecord.id : null);
+        return true;
+      } catch (fallbackErr) {
+        if (fallbackErr instanceof Error && fallbackErr.name === 'AbortError') {
+          throw fallbackErr;
+        }
+        return false;
+      }
+    };
+
+    const reconStreamUrl = apiUrl('recon-stream');
+    let reconErrorReported = false;
+
     try {
-      const response = await fetch(apiUrl('recon-stream'), {
+      const response = await fetch(reconStreamUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
-        body: JSON.stringify({
-          url: target,
-          userAgent: crawlerConfig.customUserAgentEnabled ? crawlerConfig.userAgent : undefined,
-          config: effectiveReconConfig,
-          crawlSubpages: effectiveCrawl,
-          maxSubpages: effectiveMax,
-          excludeUrls: effectiveSkipVisited ? domainState.visitedUrls : [],
-          seedUrls: effectiveSkipVisited ? domainState.pendingUrls : [],
-          crawlerConfig,
-        }),
+        body: JSON.stringify(reconPayload),
       });
+      const responseCt = response.headers.get('content-type') || '';
 
       if (!response.ok) {
         const errPayload = (await response.json().catch(() => ({}))) as { error?: string };
-        setReconError(errPayload.error || 'Nie udało się przeprowadzić rekonesansu domeny.');
+        if (errPayload.error) {
+          setReconError(errPayload.error);
+          return;
+        }
+        if (response.status >= 500 || response.status === 405) {
+          const handled = await tryFallbackRecon();
+          if (handled) return;
+        }
+        setReconError(formatBackendUnavailableMessage(response.status, responseCt, reconStreamUrl));
+        return;
+      }
+
+      if (/text\/html/i.test(responseCt)) {
+        setReconError(formatBackendUnavailableMessage(response.status, responseCt, reconStreamUrl));
         return;
       }
 
       const reader = response.body?.getReader();
       if (!reader) {
-        setReconError('Przeglądarka nie obsługuje strumieniowego odczytu wyników.');
+        const handled = await tryFallbackRecon();
+        if (!handled) {
+          setReconError('Przeglądarka nie obsługuje strumieniowego odczytu wyników.');
+        }
         return;
       }
 
@@ -956,6 +1114,7 @@ export default function App() {
             const combined = combineWithBase(event.result);
             commitReconResult(combined, isResuming && baseRecord ? baseRecord.id : null);
           } else if (event.type === 'error') {
+            reconErrorReported = true;
             setReconError(event.error);
           }
         }
@@ -970,10 +1129,18 @@ export default function App() {
             const combined = combineWithBase(event.result);
             commitReconResult(combined, isResuming && baseRecord ? baseRecord.id : null);
           } else if (event.type === 'error') {
+            reconErrorReported = true;
             setReconError(event.error);
           }
         } catch {
           // ignore trailing fragment
+        }
+      }
+
+      if (!receivedDone && !reconErrorReported) {
+        const handled = await tryFallbackRecon();
+        if (!handled) {
+          setReconError(formatBackendUnavailableMessage(undefined, undefined, reconStreamUrl));
         }
       }
     } catch (err) {
@@ -992,7 +1159,10 @@ export default function App() {
         }
         return;
       }
-      setReconError('Brak połączenia z serwerem podczas analizy domeny.');
+      const handled = await tryFallbackRecon().catch(() => false);
+      if (!handled) {
+        setReconError(formatBackendUnavailableMessage(undefined, undefined, reconStreamUrl));
+      }
     } finally {
       if (reconAbortRef.current === controller) {
         reconAbortRef.current = null;

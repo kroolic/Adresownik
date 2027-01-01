@@ -6,7 +6,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(({command}) => {
   return {
-    base: command === 'build' ? '/adresownik/' : '/',
+    base: command === 'build' ? './' : '/',
     plugins: [
       react(),
       tailwindcss(),

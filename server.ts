@@ -187,6 +187,16 @@ async function startServer() {
     defaultJsonParser(req, res, next);
   });
 
+  apiRouter.get('/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      service: 'adresownik-api',
+      version: APP_VERSION,
+      basePath: basePath || '/',
+    });
+  });
+
   apiRouter.post('/extract', async (req, res) => {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (isRateLimited(clientIp)) {
@@ -265,16 +275,30 @@ async function startServer() {
       return;
     }
 
+    req.setTimeout(0);
+    res.setTimeout(0);
     res.status(200);
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('X-Accel-Buffering', 'no');
+    res.setHeader('Connection', 'keep-alive');
     res.flushHeaders();
 
     const controller = new AbortController();
     let clientDisconnected = false;
 
+    const keepAliveTimer = setInterval(() => {
+      if (!clientDisconnected && !res.writableEnded) {
+        try {
+          res.write('\n');
+        } catch {
+          // ignore write error on closed socket
+        }
+      }
+    }, 8_000);
+
     res.on('close', () => {
+      clearInterval(keepAliveTimer);
       if (!res.writableEnded) {
         clientDisconnected = true;
         controller.abort();
@@ -308,6 +332,7 @@ async function startServer() {
         writeEvent({ type: 'error', error: message });
       }
     } finally {
+      clearInterval(keepAliveTimer);
       if (!res.writableEnded) {
         res.end();
       }
@@ -508,16 +533,30 @@ async function startServer() {
       return;
     }
 
+    req.setTimeout(0);
+    res.setTimeout(0);
     res.status(200);
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('X-Accel-Buffering', 'no');
+    res.setHeader('Connection', 'keep-alive');
     res.flushHeaders();
 
     const controller = new AbortController();
     let clientDisconnected = false;
 
+    const keepAliveTimer = setInterval(() => {
+      if (!clientDisconnected && !res.writableEnded) {
+        try {
+          res.write('\n');
+        } catch {
+          // ignore write error on closed socket
+        }
+      }
+    }, 8_000);
+
     res.on('close', () => {
+      clearInterval(keepAliveTimer);
       if (!res.writableEnded) {
         clientDisconnected = true;
         controller.abort();
@@ -553,6 +592,7 @@ async function startServer() {
         writeEvent({ type: 'error', error: message });
       }
     } finally {
+      clearInterval(keepAliveTimer);
       if (!res.writableEnded) {
         res.end();
       }
@@ -708,6 +748,7 @@ async function startServer() {
       res.redirect(302, `${basePath}/`);
     });
   }
+  app.use('/:subpath/api', apiRouter);
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');

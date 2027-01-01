@@ -24,9 +24,19 @@ export const APP_GITHUB_URL = /^https:\/\/github\.com\/[a-zA-Z0-9._-]+\/[a-zA-Z0
   ? rawGithubEnv
   : 'https://github.com/kroolic/adresownik';
 
-export const APP_VERSION = '1.10.0';
+export const APP_VERSION = '1.10.1';
 
 export const APP_VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.10.1',
+    date: '2027-01-01',
+    title: 'Poprawki niezawodności na hostingu: dynamiczne ścieżki API, keepalive i automatyczny fallback bez strumieniowania',
+    notes: [
+      'Zmieniono budowanie zasobów frontendu na ścieżki względne (./) oraz dynamiczne wyznaczanie ścieżki API na podstawie aktualnego adresu URL, dzięki czemu aplikacja działa bez przebudowywania zarówno w katalogu głównym (/), jak i w /adresownik/ czy dowolnym innym podkatalogu.',
+      'Dodano automatyczny mechanizm podtrzymywania połączenia (keepalive co 8 s) dla strumieni NDJSON oraz automatyczne przełączanie (fallback) na klasyczne zapytania JSON (/api/extract i /api/recon), jeśli serwer proxy na hostingu (Nginx, LiteSpeed, Apache, Cloudflare) przerwie połączenie strumieniowe.',
+      'Dodano endpoint diagnostyczny GET /api/health oraz czytelne komunikaty błędów wskazujące dokładny kod HTTP lub odpowiedź HTML w przypadku braku uruchomionego procesu Node.js (server.ts) na hostingu.',
+    ],
+  },
   {
     version: '1.10.0',
     date: '2027-01-01',
