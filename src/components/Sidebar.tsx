@@ -1,4 +1,5 @@
 import {
+  Bell,
   BookOpen,
   Clock,
   Globe,
@@ -15,7 +16,7 @@ import { formatDateTimePl, formatHost } from '../utils/export.ts';
 import { APP_VERSION, APP_VERSION_HISTORY } from '../version.ts';
 import { AppLogo } from './AppLogo.tsx';
 
-export type ActiveView = 'scanner' | 'recon' | 'history';
+export type ActiveView = 'scanner' | 'recon' | 'watchlist' | 'history';
 
 interface SidebarProps {
   activeView: ActiveView;
@@ -28,6 +29,8 @@ interface SidebarProps {
   onCloseMobile: () => void;
   manualPdfLoading: boolean;
   onDownloadManualPdf: () => void;
+  watchlistAlertCount?: number;
+  watchlistCriticalCount?: number;
 }
 
 export function Sidebar({
@@ -41,6 +44,8 @@ export function Sidebar({
   onCloseMobile,
   manualPdfLoading,
   onDownloadManualPdf,
+  watchlistAlertCount = 0,
+  watchlistCriticalCount = 0,
 }: SidebarProps) {
   const [showVersionModal, setShowVersionModal] = useState(false);
 
@@ -114,6 +119,35 @@ export function Sidebar({
             <Radar className="w-4 h-4 shrink-0 text-slate-500" />
             <span className="truncate">Rekonesans domeny</span>
           </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onSelectView('watchlist');
+            onCloseMobile();
+          }}
+          className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+            activeView === 'watchlist'
+              ? 'bg-white text-slate-900 border border-slate-200'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 border border-transparent'
+          }`}
+        >
+          <span className="flex items-center gap-2.5 min-w-0">
+            <Bell className="w-4 h-4 shrink-0 text-slate-500" />
+            <span className="truncate">Alerty i wygasanie</span>
+          </span>
+          {watchlistAlertCount > 0 && (
+            <span
+              className={`font-mono text-[11px] font-semibold tabular-nums px-1.5 py-0.5 rounded border ${
+                watchlistCriticalCount > 0
+                  ? 'bg-red-50 text-red-700 border-red-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}
+            >
+              {watchlistAlertCount}
+            </span>
+          )}
         </button>
 
         <button

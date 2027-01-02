@@ -31,6 +31,7 @@ import { countEnabledReconModules } from './components/ReconConfigPanel.tsx';
 import { ReconView } from './components/ReconView.tsx';
 import { type ActiveView, Sidebar } from './components/Sidebar.tsx';
 import { SiteFileModal } from './components/SiteFileModal.tsx';
+import { evaluateWatchlistRecords, WatchlistView } from './components/WatchlistView.tsx';
 import {
   DEFAULT_CRAWLER_CONFIG,
   type CrawlerConfig,
@@ -48,6 +49,7 @@ import {
   type SiteFileInspectionResult,
   type SiteFileKind,
 } from './types.ts';
+import type { BackupImportSummary } from './utils/backup.ts';
 import {
   buildExportFilename,
   contactsToCsv,
@@ -71,6 +73,7 @@ import {
   saveCrawlerConfig,
   saveReconConfig,
   saveScanHistory,
+  updateReconRecordMeta,
   updateRecordContacts,
   upsertReconRecord,
   upsertScanRecord,
@@ -309,19 +312,51 @@ export default function App() {
     return Array.from(byEmail.values());
   }, [reconResult, currentResult, history]);
 
-  const activeReconPreviousSnapshots = useMemo<DomainReconResult[]>(() => {
-    if (!reconResult) return [];
+  const activeReconRecord = useMemo<SavedReconRecord | null>(() => {
+    if (!reconResult) return null;
     const targetKey = normalizeDomainKey(
       reconResult.finalUrl || reconResult.targetUrl || reconResult.hostname
     );
-    if (!targetKey) return [];
-    const matched = reconHistory.find(
-      (rec) =>
-        normalizeDomainKey(rec.result.finalUrl || rec.result.targetUrl || rec.result.hostname) ===
-        targetKey
+    if (!targetKey) return null;
+    return (
+      reconHistory.find(
+        (rec) =>
+          normalizeDomainKey(rec.result.finalUrl || rec.result.targetUrl || rec.result.hostname) ===
+          targetKey
+      ) || null
     );
-    return matched?.previousSnapshots || [];
   }, [reconResult, reconHistory]);
+
+  const activeReconPreviousSnapshots = useMemo<DomainReconResult[]>(() => {
+    return activeReconRecord?.previousSnapshots || [];
+  }, [activeReconRecord]);
+
+  const watchlistSummary = useMemo(() => {
+    const rows = evaluateWatchlistRecords(reconHistory);
+    let alertCount = 0;
+    let criticalCount = 0;
+    for (const row of rows) {
+      if (row.overallStatus === 'critical') {
+        criticalCount += 1;
+        alertCount += 1;
+      } else if (row.overallStatus === 'warning') {
+        alertCount += 1;
+      }
+    }
+    return { alertCount, criticalCount };
+  }, [reconHistory]);
+
+  const handleUpdateActiveReconMeta = (next: { tags?: string[]; notes?: string }) => {
+    if (!activeReconRecord) return;
+    setReconHistory((prev) => updateReconRecordMeta(prev, activeReconRecord.id, next));
+  };
+
+  const handleBackupImported = (summary: BackupImportSummary) => {
+    setHistory(summary.scanHistory);
+    setReconHistory(summary.reconHistory);
+    setCrawlerConfig(summary.crawlerConfig);
+    setReconConfig(summary.reconConfig);
+  };
 
   const commitFinalResult = (result: ExtractionResult, replaceRecordId?: string | null) => {
     setHistory((prev) => {
@@ -773,6 +808,8 @@ export default function App() {
         body: JSON.stringify({
           result: report,
           contacts: contactsToInclude,
+          tags: activeReconRecord?.tags || [],
+          notes: activeReconRecord?.notes || '',
         }),
       });
 
@@ -954,6 +991,10 @@ export default function App() {
         cloudAndCms: reconConfig.cloudAndCms && !prevMods.cloudAndCms,
         officeAndExif: reconConfig.officeAndExif && !prevMods.officeAndExif,
         reverseOsint: reconConfig.reverseOsint && !prevMods.reverseOsint,
+        securityScorecard: reconConfig.securityScorecard,
+        exposureAndSecrets: reconConfig.exposureAndSecrets && !prevMods.exposureAndSecrets,
+        extendedDns: reconConfig.extendedDns && !prevMods.extendedDns,
+        linksAndHygiene: reconConfig.linksAndHygiene && !prevMods.linksAndHygiene,
       };
       if (countEnabledReconModules(continuationConfig) > 0) {
         effectiveReconConfig = continuationConfig;
@@ -1286,6 +1327,19 @@ export default function App() {
     setErrorMessage(null);
   };
 
+  const handleOpenReconFromWatchlist = (record: SavedReconRecord) => {
+    setReconResult(record.result);
+    setReconUrlInput(record.result.finalUrl || record.result.targetUrl || record.result.hostname);
+    setReconError(null);
+    setActiveView('recon');
+  };
+
+  const handleRescanFromWatchlist = (targetUrl: string) => {
+    setReconUrlInput(targetUrl);
+    setActiveView('recon');
+    void handleRunRecon(targetUrl, { skipVisitedOverride: false });
+  };
+
   const inspectableTargetUrl = useMemo(() => {
     const typed = urlInput.trim();
     if (typed) return typed;
@@ -1421,6 +1475,8 @@ export default function App() {
         onCloseMobile={() => setMobileMenuOpen(false)}
         manualPdfLoading={manualPdfLoading}
         onDownloadManualPdf={() => void handleDownloadManualPdf()}
+        watchlistAlertCount={watchlistSummary.alertCount}
+        watchlistCriticalCount={watchlistSummary.criticalCount}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
@@ -1461,13 +1517,15 @@ export default function App() {
               <span className="truncate">
                 {activeView === 'history'
                   ? 'Historia skanowań'
-                  : activeView === 'recon'
-                    ? reconResult
-                      ? `Rekonesans · ${reconResult.hostname}`
-                      : 'Rekonesans domeny'
-                    : currentResult
-                      ? formatHost(currentResult.finalUrl || currentResult.siteName)
-                      : 'Skaner strony'}
+                  : activeView === 'watchlist'
+                    ? 'Alerty i wygasanie'
+                    : activeView === 'recon'
+                      ? reconResult
+                        ? `Rekonesans · ${reconResult.hostname}`
+                        : 'Rekonesans domeny'
+                      : currentResult
+                        ? formatHost(currentResult.finalUrl || currentResult.siteName)
+                        : 'Skaner strony'}
               </span>
             </nav>
           </div>
@@ -1538,10 +1596,19 @@ export default function App() {
           {activeView === 'history' ? (
             <HistoryView
               history={history}
+              reconCount={reconHistory.length}
               onOpenRecord={handleSelectRecord}
               onDeleteRecord={handleDeleteRecord}
               onClearAll={handleClearHistory}
               onStartNewScan={() => setActiveView('scanner')}
+              onBackupImported={handleBackupImported}
+            />
+          ) : activeView === 'watchlist' ? (
+            <WatchlistView
+              reconHistory={reconHistory}
+              onOpenRecon={handleOpenReconFromWatchlist}
+              onRescanDomain={handleRescanFromWatchlist}
+              onGoToRecon={() => setActiveView('recon')}
             />
           ) : activeView === 'recon' ? (
             <ReconView
@@ -1586,6 +1653,9 @@ export default function App() {
               onSendToEmailScanner={handleSendToEmailScanner}
               allReconHistory={reconHistory}
               previousSnapshots={activeReconPreviousSnapshots}
+              tags={activeReconRecord?.tags || []}
+              notes={activeReconRecord?.notes || ''}
+              onUpdateRecordMeta={activeReconRecord ? handleUpdateActiveReconMeta : undefined}
             />
           ) : (
             <>

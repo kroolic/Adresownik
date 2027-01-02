@@ -313,6 +313,45 @@ export function OsintGraph({ result, matchedContacts = [] }: OsintGraphProps) {
         'NS'
       );
     }
+    for (const srv of (result.extendedDns?.srvRecords || []).slice(0, 3)) {
+      addNode(
+        {
+          id: `srv:${srv.service}:${srv.target}:${srv.port}`,
+          label: `${srv.service} → ${srv.target}:${srv.port}`,
+          shortLabel: truncateLabel(srv.service, 20),
+          category: 'infra',
+          subtitle: 'Usługa sieciowa (rekord DNS SRV)',
+          radius: 10,
+          details: [
+            { label: 'Usługa SRV', value: srv.service },
+            { label: 'Cel', value: `${srv.target}:${srv.port}` },
+            { label: 'Priorytet / waga', value: `${srv.priority} / ${srv.weight}` },
+          ],
+        },
+        'SRV'
+      );
+    }
+    for (const expFile of (result.exposureAndSecrets?.exposedFiles || []).slice(0, 2)) {
+      addNode(
+        {
+          id: `exposed:${expFile.path}`,
+          label: `Wystawiony plik: ${expFile.path}`,
+          shortLabel: truncateLabel(expFile.path, 20),
+          category: 'infra',
+          subtitle: 'UWAGA: Publicznie dostępny wrażliwy plik',
+          radius: 14,
+          alert: true,
+          url: expFile.url,
+          details: [
+            { label: 'Ścieżka', value: expFile.path },
+            { label: 'Status HTTP', value: String(expFile.statusCode ?? '—') },
+            { label: 'Szczegóły', value: expFile.detail },
+            { label: 'Rekomendacja', value: expFile.recommendation },
+          ],
+        },
+        'ALERT'
+      );
+    }
     for (const cloud of (result.cloudAndCms?.cloudResources || []).slice(0, 3)) {
       addNode(
         {

@@ -1,5 +1,19 @@
-import { ArrowUpRight, Download, Trash2 } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowUpRight,
+  CheckCircle2,
+  Download,
+  HardDriveDownload,
+  HardDriveUpload,
+  Trash2,
+} from 'lucide-react';
+import { type ChangeEvent, useRef, useState } from 'react';
 import type { SavedScanRecord } from '../types.ts';
+import {
+  type BackupImportSummary,
+  buildWorkspaceBackupJson,
+  importWorkspaceBackupJson,
+} from '../utils/backup.ts';
 import {
   buildExportFilename,
   contactsToCsv,
@@ -11,36 +25,156 @@ import {
 
 interface HistoryViewProps {
   history: SavedScanRecord[];
+  reconCount?: number;
   onOpenRecord: (record: SavedScanRecord) => void;
   onDeleteRecord: (id: string) => void;
   onClearAll: () => void;
   onStartNewScan: () => void;
+  onBackupImported?: (summary: BackupImportSummary) => void;
 }
 
 export function HistoryView({
   history,
+  reconCount = 0,
   onOpenRecord,
   onDeleteRecord,
   onClearAll,
   onStartNewScan,
+  onBackupImported,
 }: HistoryViewProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importFeedback, setImportFeedback] = useState<{
+    type: 'ok' | 'error';
+    message: string;
+  } | null>(null);
+
+  const handleExportBackup = () => {
+    const json = buildWorkspaceBackupJson();
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    triggerFileDownload(
+      json,
+      `adresownik-backup-${dateStamp}.json`,
+      'application/json;charset=utf-8;'
+    );
+    setImportFeedback({
+      type: 'ok',
+      message: `Wyeksportowano pełną kopię roboczą (skany: ${history.length}, rekonesanse: ${reconCount}, tagi, notatki i ustawienia).`,
+    });
+  };
+
+  const handleImportFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 12 * 1024 * 1024) {
+      setImportFeedback({
+        type: 'error',
+        message: 'Plik kopii zapasowej jest zbyt duży (maksymalnie 12 MB).',
+      });
+      return;
+    }
+
+    try {
+      const text = await file.text();
+      const summary = importWorkspaceBackupJson(text, 'merge');
+      onBackupImported?.(summary);
+      setImportFeedback({
+        type: 'ok',
+        message: `Przywrócono kopię zapasową: dodano/połączono ${summary.scansAdded} skanów e-mail oraz ${summary.reconsAdded} raportów OSINT${summary.configsRestored ? ' (przywrócono też ustawienia)' : ''}.`,
+      });
+    } catch (err) {
+      setImportFeedback({
+        type: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się wczytać pliku kopii zapasowej JSON.',
+      });
+    }
+  };
+
+  const backupCard = (
+    <div className="p-4 border border-slate-200 rounded-xl bg-slate-50/70 space-y-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <h2 className="text-sm font-semibold text-slate-900">
+            Kopia zapasowa przestrzeni roboczej (JSON)
+          </h2>
+          <p className="text-xs text-slate-600">
+            Wszystkie dane są zapisywane wyłącznie lokalnie w tej przeglądarce. Pobierz plik{' '}
+            <span className="font-mono">adresownik-backup</span>, aby przenieść historię skanów (
+            {history.length}), raporty OSINT ({reconCount}), tagi, notatki i ustawienia na inny
+            komputer.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={(e) => void handleImportFileChange(e)}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+          >
+            <HardDriveUpload className="w-3.5 h-3.5 text-slate-500" />
+            <span>Importuj kopię (JSON)</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportBackup}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap"
+          >
+            <HardDriveDownload className="w-3.5 h-3.5" />
+            <span>Eksportuj kopię (JSON)</span>
+          </button>
+        </div>
+      </div>
+
+      {importFeedback && (
+        <div
+          role="status"
+          className={`p-3 rounded-lg border text-xs flex items-start gap-2 ${
+            importFeedback.type === 'ok'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-red-50 border-red-200 text-red-800'
+          }`}
+        >
+          {importFeedback.type === 'ok' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700 mt-0.5" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+          )}
+          <span>{importFeedback.message}</span>
+        </div>
+      )}
+    </div>
+  );
+
   if (history.length === 0) {
     return (
-      <div className="py-16 text-center border border-slate-200 rounded-lg bg-slate-50/40 px-6">
-        <h2 className="font-display text-lg font-semibold text-slate-900">
-          Historia skanowań jest pusta
-        </h2>
-        <p className="mt-2 text-sm text-slate-600 max-w-md mx-auto">
-          Każde wykonane skanowanie strony zapisuje się automatycznie w tej przeglądarce, aby można
-          było szybko wrócić do listy adresów lub pobrać ją ponownie w formacie CSV.
-        </p>
-        <button
-          type="button"
-          onClick={onStartNewScan}
-          className="mt-5 inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap"
-        >
-          Przejdź do skanera
-        </button>
+      <div className="space-y-5">
+        {backupCard}
+        <div className="py-16 text-center border border-slate-200 rounded-lg bg-slate-50/40 px-6">
+          <h2 className="font-display text-lg font-semibold text-slate-900">
+            Historia skanowań jest pusta
+          </h2>
+          <p className="mt-2 text-sm text-slate-600 max-w-md mx-auto">
+            Każde wykonane skanowanie strony zapisuje się automatycznie w tej przeglądarce, aby można
+            było szybko wrócić do listy adresów lub pobrać ją ponownie w formacie CSV.
+          </p>
+          <button
+            type="button"
+            onClick={onStartNewScan}
+            className="mt-5 inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap"
+          >
+            Przejdź do skanera
+          </button>
+        </div>
       </div>
     );
   }
@@ -67,6 +201,8 @@ export function HistoryView({
           <span>Wyczyść historię</span>
         </button>
       </div>
+
+      {backupCard}
 
       <div className="border border-slate-200 rounded-lg bg-white overflow-hidden">
         <div className="overflow-x-auto">
@@ -102,6 +238,18 @@ export function HistoryView({
                         <div className="text-xs font-mono text-slate-500 truncate max-w-xs">
                           {result.targetUrl}
                         </div>
+                        {record.tags && record.tags.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {record.tags.map((t) => (
+                              <span
+                                key={t}
+                                className="px-1.5 py-0.5 text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-200 rounded"
+                              >
+                                {t}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </button>
                     </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-900">

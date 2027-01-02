@@ -184,4 +184,16 @@ export const RECON_DESCRIPTIONS = {
 
   scanDiffSection:
     'Automatyczne porównanie bieżącego rekonesansu z wcześniejszym zapisanym skanem tej samej domeny (lub dowolnym innym zapisem z historii). Pozwala szybko wychwycić zmiany IP, subdomen, certyfikatu SSL, technologii, składu zarządu KRS, rachunków bankowych oraz danych kontaktowych.',
+
+  securityScorecardSection:
+    'Zbiorcza karta oceny utwardzenia i higieny bezpieczeństwa domeny (0–100 pkt, skala A+ do F) w 5 obszarach: Nagłówki HTTP, SSL/TLS, Poczta i DNS, Higiena kodu i plików oraz Infrastruktura i linki — wraz z gotowymi do skopiowania poprawkami konfiguracyjnymi.',
+
+  exposureAndSecretsSection:
+    'Pasywny audyt higieny wdrożenia: sprawdza, czy na serwerze przypadkiem nie wystawiono wrażliwych plików (.env, .git/HEAD, phpinfo.php, .DS_Store, kopii .bak/.zip, otwartego Directory Listing) oraz skanuje publiczny HTML i skrypty JS pod kątem przypadkowo pozostawionych kluczy API lub tokenów (wyświetlanych wyłącznie w postaci zamaskowanej).',
+
+  extendedDnsSection:
+    'Zaawansowany audyt DNS: porównanie propagacji rekordów A, AAAA, MX i NS pomiędzy trzema niezależnymi resolverami DoH (1.1.1.1, 8.8.8.8, 9.9.9.9), wykrywanie usług SRV (Autodiscover, SIP, XMPP, CalDAV), sprawdzanie wpisów DANE/TLSA oraz ocena gotowości witryny na IPv6.',
+
+  linksAndHygieneSection:
+    'Kontrola jakości technicznej strony: pomiar czasu TTFB (Time To First Byte), wykrywanie zepsutych linków (404/500) i łańcuchów/pętli przekierowań, analiza Mixed Content (zasoby http:// na stronie https://) oraz podstawowy audyt SEO i dostępności (title, description, canonical, lang, viewport, H1, alt na obrazkach).',
 } as const;

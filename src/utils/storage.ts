@@ -497,6 +497,10 @@ export function mergeDomainReconResults(
 
   const mergedEnabledModules: ReconConfig = {
     screenshot: prevMod.screenshot || incMod.screenshot,
+    securityScorecard: Boolean(prevMod.securityScorecard || incMod.securityScorecard),
+    exposureAndSecrets: Boolean(prevMod.exposureAndSecrets || incMod.exposureAndSecrets),
+    extendedDns: Boolean(prevMod.extendedDns || incMod.extendedDns),
+    linksAndHygiene: Boolean(prevMod.linksAndHygiene || incMod.linksAndHygiene),
     business: prevMod.business || incMod.business,
     registries: prevMod.registries || incMod.registries,
     bankingAndLegal: Boolean(prevMod.bankingAndLegal || incMod.bankingAndLegal),
@@ -636,6 +640,22 @@ export function mergeDomainReconResults(
       incMod.reverseOsint && incoming.reverseOsint
         ? incoming.reverseOsint
         : previous.reverseOsint || incoming.reverseOsint,
+    exposureAndSecrets:
+      incMod.exposureAndSecrets && incoming.exposureAndSecrets
+        ? incoming.exposureAndSecrets
+        : previous.exposureAndSecrets || incoming.exposureAndSecrets,
+    extendedDns:
+      incMod.extendedDns && incoming.extendedDns
+        ? incoming.extendedDns
+        : previous.extendedDns || incoming.extendedDns,
+    linksAndHygiene:
+      incMod.linksAndHygiene && incoming.linksAndHygiene
+        ? incoming.linksAndHygiene
+        : previous.linksAndHygiene || incoming.linksAndHygiene,
+    securityScorecard:
+      incMod.securityScorecard && incoming.securityScorecard
+        ? incoming.securityScorecard
+        : previous.securityScorecard || incoming.securityScorecard,
     registries: {
       checked: previous.registries.checked || incoming.registries.checked,
       vatList: Array.from(vatMap.values()),
@@ -680,6 +700,8 @@ export function upsertReconRecord(
         id: replaceRecordId,
         result,
         previousSnapshots: buildArchivedSnapshots(existing, result),
+        tags: existing.tags,
+        notes: existing.notes,
       };
       const rest = current.filter((rec) => rec.id !== replaceRecordId);
       const next = [updated, ...rest].slice(0, MAX_RECON_HISTORY_ITEMS);
@@ -699,9 +721,60 @@ export function upsertReconRecord(
     id,
     result,
     previousSnapshots: buildArchivedSnapshots(existingByDomain, result),
+    tags: existingByDomain?.tags,
+    notes: existingByDomain?.notes,
   };
   const rest = current.filter((rec) => rec.id !== id);
   const next = [created, ...rest].slice(0, MAX_RECON_HISTORY_ITEMS);
   saveReconHistory(next);
   return { records: next, active: created };
+}
+
+export function sanitizeTagsList(tags: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags) {
+    const clean = raw.trim().slice(0, 32);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+export function updateReconRecordMeta(
+  current: SavedReconRecord[],
+  recordId: string,
+  meta: { tags?: string[]; notes?: string }
+): SavedReconRecord[] {
+  const next = current.map((rec) => {
+    if (rec.id !== recordId) return rec;
+    return {
+      ...rec,
+      tags: meta.tags !== undefined ? sanitizeTagsList(meta.tags) : rec.tags,
+      notes: meta.notes !== undefined ? meta.notes.slice(0, 4000) : rec.notes,
+    };
+  });
+  saveReconHistory(next);
+  return next;
+}
+
+export function updateScanRecordMeta(
+  current: SavedScanRecord[],
+  recordId: string,
+  meta: { tags?: string[]; notes?: string }
+): SavedScanRecord[] {
+  const next = current.map((rec) => {
+    if (rec.id !== recordId) return rec;
+    return {
+      ...rec,
+      tags: meta.tags !== undefined ? sanitizeTagsList(meta.tags) : rec.tags,
+      notes: meta.notes !== undefined ? meta.notes.slice(0, 4000) : rec.notes,
+    };
+  });
+  saveScanHistory(next);
+  return next;
 }

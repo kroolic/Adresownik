@@ -270,6 +270,38 @@ export const RECON_MODULE_HELP: Record<keyof ReconConfig, OptionHelpEntry> = {
       'Porównuje archiwalne migawki witryny pod kątem zmian tytułów, CMS-a, numerów telefonów i NIP-ów. Dodatkowo automatycznie krzyżuje zbadane domeny zapisane lokalnie w przeglądarce, wykrywając wspólne kody GTM/GA4/Pixel, adresy IP, NIP-y oraz identyczny hash Favicon.',
     tip: 'Idealny moduł do odkrywania sieci powiązanych serwisów i marek należących do tego samego właściciela.',
   },
+  securityScorecard: {
+    title: 'Karta oceny bezpieczeństwa (Security Scorecard 0–100 / A+–F) i poprawki',
+    description:
+      'Wystawia zbiorczą ocenę utwardzenia całej domeny w 5 filarach (HTTP, SSL/TLS, Poczta/DNS, Higiena kodu/plików, Infrastruktura/linki) wraz z gotowymi do skopiowania poprawkami.',
+    details:
+      'Łączy wyniki pozostałych włączonych modułów w jedną czytelną kartę punktową 0–100 (A+ do F) i generuje konkretne fragmenty konfiguracji (nagłówki Nginx/Apache, rekordy SPF/DMARC, blokada .env/.git, flagi Set-Cookie, CSP).',
+    tip: 'Najlepszy punkt startowy przy audycie własnej strony WWW lub środowiska laboratoryjnego.',
+  },
+  exposureAndSecrets: {
+    title: 'Audyt wystawionych plików konfiguracyjnych i wycieków w HTML/JS',
+    description:
+      'Pasywnie sprawdza, czy na testowanej stronie przypadkiem nie udostępniono wrażliwych plików (.env, .git/HEAD, phpinfo.php, .DS_Store, kopii zapasowych, Directory Listing) oraz czy publiczny kod HTML/JS nie zawiera przypadkowo zaszytych kluczy API.',
+    details:
+      'Każdy wynik jest weryfikowany pod kątem rzeczywistej sygnatury treści (odporność na fałszywe trafienia SPA/soft-404), a ewentualnie znalezione tokeny są automatycznie maskowane (redakcja) wyłącznie jako alert bezpieczeństwa dla właściciela strony.',
+    tip: 'Używaj wyłącznie wobec własnych wdrożeń i laboratoriów, aby wyłapać przypadkowe błędy publikacji przed innymi.',
+  },
+  extendedDns: {
+    title: 'Rozszerzony audyt DNS (propagacja DoH, SRV, DANE/TLSA i IPv6)',
+    description:
+      'Porównuje rekordy A, AAAA, MX i NS między trzema publicznymi resolverami DoH (Cloudflare 1.1.1.1, Google 8.8.8.8, Quad9 9.9.9.9), wyszukuje rekordy usług SRV oraz DANE/TLSA i sprawdza gotowość strony na IPv6.',
+    details:
+      'Pozwala natychmiast wykryć niespójności propagacji DNS po zmianie hostingu, odkryć usługi typu Autodiscover/SIP/XMPP/CalDAV (SRV), zweryfikować przypięcie certyfikatu w DNS (TLSA) oraz przetestować dostępność HTTPS po IPv6.',
+    tip: 'Nieocenione po migracji domeny, zmianie serwera poczty lub wdrażaniu dual-stack IPv4/IPv6.',
+  },
+  linksAndHygiene: {
+    title: 'Audyt linków (404 / przekierowania), Mixed Content, TTFB i SEO',
+    description:
+      'Mierzy czas pierwszej odpowiedzi serwera (TTFB), wykrywa zepsute linki (404/500), długie łańcuchy/pętle przekierowań, niezabezpieczone zasoby http:// na stronie https:// (Mixed Content) oraz braki podstawowych tagów SEO/dostępności.',
+    details:
+      'Sprawdza reprezentatywną próbkę linków wewnętrznych i zewnętrznych, analizuje długość <title> i meta description, obecność canonical, hreflang, atrybutu lang, viewport, nagłówków H1 oraz brakujących atrybutów alt na obrazkach.',
+    tip: 'Szybka kontrola jakości technicznej witryny po wdrożeniu nowej wersji strony.',
+  },
 };
 
 export interface CrawlerOptionHelpItem {

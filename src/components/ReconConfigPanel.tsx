@@ -15,6 +15,26 @@ export const RECON_OPTION_SPECS: ReconOptionSpec[] = [
     description: 'Zrzut ekranu strony głównej wstawiany do raportu oraz eksportu PDF',
   },
   {
+    key: 'securityScorecard',
+    label: 'Ocena bezpieczeństwa (Scorecard A+–F) i gotowe poprawki',
+    description: 'Zbiorcza punktacja 0–100 w 5 filarach oraz gotowe fragmenty konfiguracji (Nginx, Apache, SPF/DMARC, Cookie)',
+  },
+  {
+    key: 'exposureAndSecrets',
+    label: 'Wystawione pliki (.env/.git) i wycieki sekretów w HTML/JS',
+    description: 'Pasywny audyt wrażliwych ścieżek, Directory Listing oraz zamaskowany skan kluczy API/tokenów w kodzie',
+  },
+  {
+    key: 'extendedDns',
+    label: 'Rozszerzony DNS (propagacja DoH, SRV, DANE/TLSA, IPv6)',
+    description: 'Porównanie 1.1.1.1 / 8.8.8.8 / 9.9.9.9, rekordy SRV, TLSA oraz test gotowości strony na IPv6',
+  },
+  {
+    key: 'linksAndHygiene',
+    label: 'Audyt linków (404), Mixed Content, TTFB i SEO/A11y',
+    description: 'Zepsute linki, łańcuchy przekierowań, zasoby HTTP na HTTPS, czas TTFB oraz tagi title/canonical/alt',
+  },
+  {
     key: 'business',
     label: 'Dane firmowe, kontakt i metadane',
     description: 'Telefony, adresy, NIP/REGON/KRS/VAT-EU, social media, RSS, OpenGraph i JSON-LD',

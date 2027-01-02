@@ -152,6 +152,8 @@ export interface ExtractionRequest {
 export interface SavedScanRecord {
   id: string;
   result: ExtractionResult;
+  tags?: string[];
+  notes?: string;
 }
 
 export type SiteFileKind = 'robots' | 'security';
@@ -827,8 +829,166 @@ export interface ReconReverseOsintInfo {
   note?: string;
 }
 
+export interface ReconExposureFinding {
+  path: string;
+  url: string;
+  category: 'Plik konfiguracyjny' | 'Kopia zapasowa' | 'Repozytorium / Metadane' | 'Diagnostyka / Listing';
+  severity: 'critical' | 'high' | 'medium';
+  statusCode: number | null;
+  detail: string;
+  recommendation: string;
+}
+
+export interface ReconSecretLeakFinding {
+  type: string;
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  sourceUrl: string;
+  maskedPreview: string;
+  recommendation: string;
+}
+
+export interface ReconExposureAndSecretsInfo {
+  pathsChecked: number;
+  exposedFiles: ReconExposureFinding[];
+  directoryListings: Array<{ url: string; title: string }>;
+  scriptsScanned: number;
+  secretFindings: ReconSecretLeakFinding[];
+  sensitiveComments: Array<{ sourceUrl: string; snippet: string }>;
+  note?: string;
+}
+
+export interface ReconDnsPropagationResolver {
+  resolver: string;
+  provider: string;
+  ok: boolean;
+  latencyMs: number;
+  records: {
+    A: string[];
+    AAAA: string[];
+    MX: string[];
+    NS: string[];
+  };
+  error?: string;
+}
+
+export interface ReconDnsSrvRecord {
+  service: string;
+  target: string;
+  port: number;
+  priority: number;
+  weight: number;
+}
+
+export interface ReconDnsTlsaRecord {
+  host: string;
+  protocol: string;
+  records: string[];
+}
+
+export interface ReconExtendedDnsInfo {
+  propagation: {
+    consistent: boolean;
+    mismatchedTypes: Array<'A' | 'AAAA' | 'MX' | 'NS'>;
+    resolvers: ReconDnsPropagationResolver[];
+  };
+  srvRecords: ReconDnsSrvRecord[];
+  tlsaRecords: ReconDnsTlsaRecord[];
+  ipv6: {
+    hasAaaaHost: boolean;
+    hasAaaaApex: boolean;
+    aaaaHost: string[];
+    aaaaApex: string[];
+    httpOverIpv6Reachable: boolean | null;
+    httpOverIpv6Status: number | null;
+    note?: string;
+  };
+  note?: string;
+}
+
+export interface ReconBrokenLinkEntry {
+  url: string;
+  sourceUrl: string;
+  isExternal: boolean;
+  statusCode: number | null;
+  reason: string;
+}
+
+export interface ReconRedirectChainEntry {
+  url: string;
+  finalUrl: string;
+  hops: number;
+  isLoop: boolean;
+}
+
+export interface ReconMixedContentEntry {
+  resourceUrl: string;
+  type: 'active' | 'passive';
+  tag: string;
+  pageUrl: string;
+}
+
+export interface ReconLinksAndHygieneInfo {
+  ttfbMs: number | null;
+  totalLoadMs: number | null;
+  homepageBytes: number | null;
+  linksChecked: number;
+  healthyLinksCount: number;
+  brokenLinks: ReconBrokenLinkEntry[];
+  redirectChains: ReconRedirectChainEntry[];
+  mixedContent: ReconMixedContentEntry[];
+  seoAndA11y: {
+    titleLength: number;
+    titleStatus: 'ok' | 'short' | 'long' | 'missing';
+    descriptionLength: number;
+    descriptionStatus: 'ok' | 'short' | 'long' | 'missing';
+    hasCanonical: boolean;
+    hasLangAttr: boolean;
+    langValue: string;
+    hasViewport: boolean;
+    h1Count: number;
+    hreflangCount: number;
+    imagesTotal: number;
+    imagesMissingAlt: number;
+    hygieneScore: number;
+  };
+  note?: string;
+}
+
+export interface ReconScorecardFinding {
+  severity: 'critical' | 'high' | 'medium' | 'low' | 'pass';
+  category: string;
+  title: string;
+  detail: string;
+  impactPoints: number;
+}
+
+export interface ReconRemediationSnippet {
+  id: string;
+  title: string;
+  platform: 'Nginx' | 'Apache (.htaccess)' | 'DNS (TXT)' | 'Aplikacja / Cookie' | 'HTML / CSP';
+  description: string;
+  code: string;
+}
+
+export interface ReconSecurityScorecardInfo {
+  score: number;
+  grade: 'A+' | 'A' | 'B' | 'C' | 'D' | 'F';
+  summary: string;
+  categoryScores: Array<{
+    name: string;
+    score: number;
+    maxScore: number;
+  }>;
+  findings: ReconScorecardFinding[];
+  remediations: ReconRemediationSnippet[];
+}
+
 export interface ReconConfig {
   screenshot: boolean;
+  securityScorecard: boolean;
+  exposureAndSecrets: boolean;
+  extendedDns: boolean;
+  linksAndHygiene: boolean;
   business: boolean;
   registries: boolean;
   bankingAndLegal: boolean;
@@ -857,6 +1017,10 @@ export interface ReconConfig {
 
 export const DEFAULT_RECON_CONFIG: ReconConfig = {
   screenshot: true,
+  securityScorecard: true,
+  exposureAndSecrets: true,
+  extendedDns: true,
+  linksAndHygiene: true,
   business: true,
   registries: true,
   bankingAndLegal: true,
@@ -939,6 +1103,10 @@ export interface DomainReconResult {
   cloudAndCms?: ReconCloudAndCmsInfo;
   officeAndExif?: ReconOfficeAndExifInfo;
   reverseOsint?: ReconReverseOsintInfo;
+  exposureAndSecrets?: ReconExposureAndSecretsInfo;
+  extendedDns?: ReconExtendedDnsInfo;
+  linksAndHygiene?: ReconLinksAndHygieneInfo;
+  securityScorecard?: ReconSecurityScorecardInfo;
   pagesScanned?: ScannedPageInfo[];
   pendingUrls?: string[];
   skippedAlreadyScanned?: number;
@@ -951,6 +1119,8 @@ export interface SavedReconRecord {
   id: string;
   result: DomainReconResult;
   previousSnapshots?: DomainReconResult[];
+  tags?: string[];
+  notes?: string;
 }
 
 

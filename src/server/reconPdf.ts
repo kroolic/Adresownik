@@ -113,12 +113,16 @@ export function sanitizePdfFilenameHost(hostname?: string): string {
 
 export async function generateReconPdfBuffer(
   result: DomainReconResult,
-  options?: { contacts?: ExtractedContact[] }
+  options?: { contacts?: ExtractedContact[]; tags?: string[]; notes?: string }
 ): Promise<Buffer> {
   const attachedContacts = safeArr(options?.contacts, 500).filter(
     (c): c is ExtractedContact =>
       Boolean(c && typeof c === 'object' && typeof c.email === 'string' && c.email.trim().length > 0)
   );
+  const reportTags = safeArr(options?.tags, 12)
+    .map((t) => safeStr(t, 32))
+    .filter(Boolean);
+  const reportNotes = typeof options?.notes === 'string' ? options.notes.trim().slice(0, 4000) : '';
   return new Promise((resolve, reject) => {
     const MARGIN_TOP = 42;
     const MARGIN_BOTTOM = 48;
@@ -669,6 +673,97 @@ export async function generateReconPdfBuffer(
         width: pageWidth - 22,
       });
       cursorY += warnH + 10;
+    }
+
+    // =========================================================================
+    // AUDITOR TAGS & NOTES (USER METADATA)
+    // =========================================================================
+    if (reportTags.length > 0 || reportNotes.length > 0) {
+      const metaLines: string[] = [];
+      if (reportTags.length > 0) {
+        metaLines.push(`Tagi: ${reportTags.map((t) => `[${t}]`).join('  ')}`);
+      }
+      if (reportNotes.length > 0) {
+        metaLines.push(`Notatki audytora: ${safeStr(reportNotes, 1500)}`);
+      }
+      const metaText = metaLines.join('\n');
+      const metaH = measureH(metaText, FONT_SANS, 8.2, pageWidth - 22) + 16;
+      ensureSpace(metaH + 6);
+      doc.roundedRect(leftX, cursorY, pageWidth, metaH, 4).fillAndStroke(C.blueSoft, '#bfdbfe');
+      doc.rect(leftX, cursorY, 3, metaH).fill(C.blue);
+      drawTextAt(metaText, leftX + 12, cursorY + 8, {
+        font: FONT_SANS,
+        size: 8.2,
+        color: C.slate800,
+        width: pageWidth - 22,
+      });
+      cursorY += metaH + 10;
+    }
+
+    // =========================================================================
+    // SECTION 00: SECURITY SCORECARD & REMEDIATION PLAN
+    // =========================================================================
+    if ((!mods || mods.securityScorecard) && result.securityScorecard) {
+      const sc = result.securityScorecard;
+      const allFindings = safeArr(sc.findings, 30);
+      const criticalCount = allFindings.filter((f) => f.severity === 'critical').length;
+      const highCount = allFindings.filter((f) => f.severity === 'high').length;
+      const mediumCount = allFindings.filter((f) => f.severity === 'medium').length;
+      drawSectionHeader(
+        '00',
+        `Ocena bezpieczeństwa (Scorecard): ${sc.grade} (${sc.score}/100)`,
+        RECON_DESCRIPTIONS.securityScorecardSection
+      );
+      const scoreTone = sc.score >= 80 ? 'emerald' : sc.score >= 60 ? 'amber' : 'red';
+      drawKeyValue(
+        'Wynik ogólny',
+        `${sc.score} / 100 pkt · Ocena ${sc.grade} · Krytyczne: ${criticalCount}  |  Wysokie: ${highCount}  |  Średnie: ${mediumCount}`,
+        {
+          badge: { text: `OCENA ${sc.grade}`, tone: scoreTone },
+        }
+      );
+      if (sc.summary) {
+        drawKeyValue('Podsumowanie', safeStr(sc.summary, 240));
+      }
+
+      const pillars = safeArr(sc.categoryScores, 8);
+      if (pillars.length > 0) {
+        drawSubHeading('Wyniki w filarach bezpieczeństwa');
+        for (const p of pillars) {
+          const pct = Math.round((p.score / Math.max(1, p.maxScore)) * 100);
+          const pTone = pct >= 80 ? 'emerald' : pct >= 60 ? 'amber' : 'red';
+          drawKeyValue(
+            safeStr(p.name, 42),
+            `${p.score} / ${p.maxScore} pkt (${pct}%)`,
+            {
+              badge: { text: `${p.score}/${p.maxScore}`, tone: pTone },
+            }
+          );
+        }
+      }
+
+      const findings = allFindings.filter((f) => f.severity !== 'pass').slice(0, 14);
+      if (findings.length > 0) {
+        drawSubHeading(`Wykryte braki i rekomendacje naprawcze (${findings.length})`);
+        drawBulletList(
+          findings.map(
+            (f) =>
+              `[${f.severity.toUpperCase()}] ${safeStr(f.title, 70)} (${safeStr(f.category, 24)}): ${safeStr(f.detail, 170)}`
+          )
+        );
+      }
+
+      const remList = safeArr(sc.remediations, 8);
+      if (remList.length > 0) {
+        drawSubHeading('Przykładowe poprawki konfiguracyjne (Nginx / Apache / DNS)');
+        for (const rem of remList) {
+          drawKeyValue(
+            `${safeStr(rem.title, 44)} (${safeStr(rem.platform, 20)})`,
+            `${safeStr(rem.description, 150)}  |  Fragment: ${safeStr(rem.code.replace(/\n/g, ' ; '), 220)}`,
+            { mono: true }
+          );
+        }
+      }
     }
 
     // =========================================================================
@@ -2271,11 +2366,263 @@ export async function generateReconPdfBuffer(
     }
 
     // =========================================================================
-    // SECTION 20: COMBINED SCANNER E-MAIL CONTACTS (OPTIONAL)
+    // SECTION 20: EXPOSURE & CLIENT-SIDE SECRET HYGIENE (REDACTED)
+    // =========================================================================
+    if (!mods || mods.exposureAndSecrets) {
+      const exp = result.exposureAndSecrets;
+      drawSectionHeader(
+        '20',
+        'Wystawione pliki wrażliwe i wycieki sekretów (zamaskowane)',
+        RECON_DESCRIPTIONS.exposureAndSecretsSection
+      );
+      if (exp) {
+        const exposed = safeArr(exp.exposedFiles, 20);
+        const secrets = safeArr(exp.secretFindings, 20);
+        const dirListings = safeArr(exp.directoryListings, 10);
+        drawKeyValue(
+          'Podsumowanie higieny',
+          `Sprawdzono ścieżek: ${exp.pathsChecked}  |  Wystawione pliki: ${exposed.length}  |  Directory Listing: ${
+            dirListings.length > 0 ? `TAK (${dirListings.length})` : 'NIE'
+          }  |  Przeskanowano JS: ${exp.scriptsScanned}  |  Wykryte sekrety: ${secrets.length}`,
+          {
+            badge:
+              exposed.length > 0 || dirListings.length > 0 || secrets.length > 0
+                ? { text: 'WYMAGA POPRAWY', tone: 'red' }
+                : { text: 'CZYSTO', tone: 'emerald' },
+          }
+        );
+
+        if (exposed.length > 0) {
+          drawSubHeading(`Wykryte wystawione pliki (${exposed.length})`);
+          for (const f of exposed) {
+            drawKeyValue(
+              `${safeStr(f.path, 35)} (HTTP ${f.statusCode ?? '—'})`,
+              `${safeStr(f.detail, 150)} — ${safeStr(f.recommendation, 150)}`,
+              {
+                mono: true,
+                badge: {
+                  text: f.severity.toUpperCase(),
+                  tone: f.severity === 'critical' || f.severity === 'high' ? 'red' : 'amber',
+                },
+              }
+            );
+          }
+        }
+
+        if (dirListings.length > 0) {
+          drawSubHeading(`Otwarte indeksy katalogów (${dirListings.length})`);
+          drawBulletList(dirListings.map((d) => `${safeStr(d.url, 110)} (${safeStr(d.title, 50)})`));
+        }
+
+        if (secrets.length > 0) {
+          drawSubHeading(`Wykryte wzorce sekretów / kluczy w kodzie (${secrets.length}, zamaskowane)`);
+          for (const s of secrets) {
+            drawKeyValue(
+              safeStr(s.type, 42),
+              `Podgląd: ${safeStr(s.maskedPreview, 42)}  |  Źródło: ${safeStr(s.sourceUrl, 90)}`,
+              {
+                mono: true,
+                badge: {
+                  text: s.severity.toUpperCase(),
+                  tone: s.severity === 'critical' || s.severity === 'high' ? 'red' : 'amber',
+                },
+              }
+            );
+          }
+        }
+
+        if (exposed.length === 0 && secrets.length === 0 && dirListings.length === 0) {
+          drawMutedNote(
+            exp.note ||
+              'Nie wykryto publicznie dostępnych plików konfiguracyjnych, otwartych indeksów katalogów ani jawnych sekretów w HTML/JS.'
+          );
+        }
+      } else {
+        drawMutedNote('Brak danych modułu audytu wystawionych plików i wycieków sekretów.');
+      }
+    }
+
+    // =========================================================================
+    // SECTION 21: EXTENDED DNS AUDIT (DOH PROPAGATION, SRV, DANE/TLSA, IPV6)
+    // =========================================================================
+    if (!mods || mods.extendedDns) {
+      const edns = result.extendedDns;
+      drawSectionHeader(
+        '21',
+        'Rozszerzony audyt DNS (propagacja DoH, SRV, DANE/TLSA, IPv6)',
+        RECON_DESCRIPTIONS.extendedDnsSection
+      );
+      if (edns) {
+        drawKeyValue(
+          'Spójność propagacji (1.1.1.1 / 8.8.8.8 / 9.9.9.9)',
+          edns.propagation.consistent
+            ? 'Wszystkie 3 niezależne resolvery DoH zwracają spójne rekordy A, AAAA, MX i NS.'
+            : `Wykryto rozbieżności między resolverami DoH (${edns.propagation.mismatchedTypes.join(', ') || 'trwająca propagacja lub GeoDNS'}).`,
+          {
+            badge: {
+              text: edns.propagation.consistent ? 'SPÓJNY' : 'ROZBIEŻNOŚĆ',
+              tone: edns.propagation.consistent ? 'emerald' : 'amber',
+            },
+          }
+        );
+
+        const resolverList = safeArr(edns.propagation.resolvers, 6);
+        for (const r of resolverList) {
+          drawKeyValue(
+            `${safeStr(r.provider, 20)} (${r.resolver})`,
+            r.ok
+              ? `A: ${r.records.A.slice(0, 3).join(', ') || '—'}  |  AAAA: ${
+                  r.records.AAAA.slice(0, 2).join(', ') || '—'
+                }  |  MX: ${r.records.MX.slice(0, 2).join(', ') || '—'}  |  NS: ${
+                  r.records.NS.slice(0, 2).join(', ') || '—'
+                }`
+              : safeStr(r.error, 120) || 'Błąd zapytania DoH',
+            {
+              mono: true,
+              badge: {
+                text: r.ok ? `${r.latencyMs} ms` : 'BŁĄD',
+                tone: r.ok ? 'emerald' : 'amber',
+              },
+            }
+          );
+        }
+
+        const hasAaaa = edns.ipv6.hasAaaaHost || edns.ipv6.hasAaaaApex;
+        const aaaaList = edns.ipv6.aaaaHost.length > 0 ? edns.ipv6.aaaaHost : edns.ipv6.aaaaApex;
+        drawKeyValue(
+          'Gotowość IPv6',
+          hasAaaa
+            ? `AAAA: ${safeArr(aaaaList, 4).join(', ')}  |  HTTP/HTTPS po IPv6: ${
+                edns.ipv6.httpOverIpv6Reachable
+                  ? `OK (HTTP ${edns.ipv6.httpOverIpv6Status || 200})`
+                  : safeStr(edns.ipv6.note, 90) || 'nieosiągalny'
+              }`
+            : 'Brak rekordów AAAA (domena dostępna wyłącznie przez IPv4).',
+          {
+            mono: true,
+            badge: {
+              text: edns.ipv6.httpOverIpv6Reachable
+                ? 'IPv6 OK'
+                : hasAaaa
+                  ? 'TYLKO AAAA'
+                  : 'BRAK IPv6',
+              tone: edns.ipv6.httpOverIpv6Reachable ? 'emerald' : 'neutral',
+            },
+          }
+        );
+
+        const tlsaList = safeArr(edns.tlsaRecords, 6);
+        if (tlsaList.length > 0) {
+          drawSubHeading('Rekordy DANE / TLSA');
+          for (const t of tlsaList) {
+            const hasRec = t.records.length > 0;
+            drawKeyValue(
+              `${safeStr(t.protocol, 24)} (${safeStr(t.host, 48)})`,
+              hasRec ? safeArr(t.records, 2).join(' ; ') : 'Brak rekordu TLSA',
+              {
+                mono: true,
+                badge: { text: hasRec ? 'TLSA OK' : 'BRAK', tone: hasRec ? 'emerald' : 'neutral' },
+              }
+            );
+          }
+        }
+
+        const srvList = safeArr(edns.srvRecords, 12);
+        if (srvList.length > 0) {
+          drawSubHeading(`Wykryte rekordy usługowe SRV (${srvList.length})`);
+          drawBulletList(
+            srvList.map(
+              (s) =>
+                `${safeStr(s.service, 36)} → ${safeStr(s.target, 55)}:${s.port} (prio ${s.priority}, waga ${s.weight})`
+            )
+          );
+        }
+      } else {
+        drawMutedNote('Brak danych rozszerzonego audytu DNS.');
+      }
+    }
+
+    // =========================================================================
+    // SECTION 22: LINKS, MIXED CONTENT, TTFB & SEO HYGIENE
+    // =========================================================================
+    if (!mods || mods.linksAndHygiene) {
+      const lh = result.linksAndHygiene;
+      const hygieneScore = lh?.seoAndA11y?.hygieneScore ?? 0;
+      drawSectionHeader(
+        '22',
+        `Audyt linków (404), Mixed Content, TTFB i SEO${lh ? ` (${hygieneScore}/100)` : ''}`,
+        RECON_DESCRIPTIONS.linksAndHygieneSection
+      );
+      if (lh) {
+        const broken = safeArr(lh.brokenLinks, 20);
+        const mixed = safeArr(lh.mixedContent, 20);
+        const chains = safeArr(lh.redirectChains, 12);
+        drawKeyValue(
+          'Wydajność i ocena higieny',
+          `Ocena: ${hygieneScore}/100  |  TTFB: ${lh.ttfbMs !== null ? `${lh.ttfbMs} ms` : '—'}  |  Rozmiar HTML: ${
+            lh.homepageBytes && lh.homepageBytes > 0 ? `${Math.round(lh.homepageBytes / 1024)} KB` : '—'
+          }  |  Sprawdzonych linków: ${lh.linksChecked}  |  Uszkodzone (4xx/5xx): ${broken.length}  |  Mixed Content: ${mixed.length}`,
+          {
+            badge: {
+              text: `${hygieneScore}/100`,
+              tone: hygieneScore >= 80 ? 'emerald' : hygieneScore >= 60 ? 'amber' : 'red',
+            },
+          }
+        );
+
+        drawKeyValue(
+          'Podstawy SEO i dostępności',
+          `Title: ${lh.seoAndA11y.titleLength} zn.  |  Description: ${lh.seoAndA11y.descriptionLength} zn.  |  H1: ${
+            lh.seoAndA11y.h1Count
+          }  |  lang: ${lh.seoAndA11y.langValue || (lh.seoAndA11y.hasLangAttr ? 'obecny' : 'brak')}  |  Canonical: ${
+            lh.seoAndA11y.hasCanonical ? 'TAK' : 'NIE'
+          }  |  Viewport: ${lh.seoAndA11y.hasViewport ? 'TAK' : 'NIE'}  |  Obrazy bez alt: ${
+            lh.seoAndA11y.imagesMissingAlt
+          }/${lh.seoAndA11y.imagesTotal}`
+        );
+
+        if (broken.length > 0) {
+          drawSubHeading(`Uszkodzone linki — błędy 4xx / 5xx (${broken.length})`);
+          drawBulletList(
+            broken.map(
+              (b) =>
+                `HTTP ${b.statusCode ?? 'ERR'} (${b.isExternal ? 'zew.' : 'wew.'}) — ${safeStr(b.url, 110)}${
+                  b.reason ? ` · ${safeStr(b.reason, 60)}` : ''
+                }`
+            )
+          );
+        }
+
+        if (mixed.length > 0) {
+          drawSubHeading(`Mixed Content — zasoby HTTP na stronie HTTPS (${mixed.length})`);
+          drawBulletList(
+            mixed.map(
+              (m) =>
+                `[${m.type === 'active' ? 'AKTYWNY' : 'PASYWNY'} · ${m.tag}] ${safeStr(m.resourceUrl, 110)}`
+            )
+          );
+        }
+
+        if (chains.length > 0) {
+          drawSubHeading(`Łańcuchy przekierowań (${chains.length})`);
+          drawBulletList(
+            chains.map(
+              (c) =>
+                `${c.hops} skoków${c.isLoop ? ' (PĘTLA!)' : ''}: ${safeStr(c.url, 60)} → ${safeStr(c.finalUrl, 60)}`
+            )
+          );
+        }
+      } else {
+        drawMutedNote('Brak danych modułu audytu linków, Mixed Content i SEO.');
+      }
+    }
+
+    // =========================================================================
+    // SECTION 23: COMBINED SCANNER E-MAIL CONTACTS (OPTIONAL)
     // =========================================================================
     if (attachedContacts.length > 0) {
       drawSectionHeader(
-        '20',
+        '23',
         `Połączony wykaz kontaktów e-mail ze Skanera (${attachedContacts.length})`,
         RECON_DESCRIPTIONS.combinedContactsSection
       );
@@ -2429,12 +2776,12 @@ export async function generateReconPdfBuffer(
     }
 
     // =========================================================================
-    // SECTION 21: SCANNED SUBPAGES — CLEAN COMPACT TABLE
+    // SECTION 24: SCANNED SUBPAGES — CLEAN COMPACT TABLE
     // =========================================================================
     const scannedPages = safeArr(result.pagesScanned, 120);
     if (scannedPages.length > 0) {
       drawSectionHeader(
-        attachedContacts.length > 0 ? '21' : '20',
+        attachedContacts.length > 0 ? '24' : '23',
         `Przeskanowane strony (${scannedPages.length})`,
         RECON_DESCRIPTIONS.scannedPagesSection
       );

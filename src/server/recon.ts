@@ -67,6 +67,12 @@ import {
   inspectSaasAndTracking,
 } from './reconDeepOsint.ts';
 import {
+  computeSecurityScorecard,
+  inspectExposureAndSecrets,
+  inspectExtendedDns,
+  inspectLinksAndHygiene,
+} from './reconSecurityAudit.ts';
+import {
   emptyCloudAndCms,
   emptyOfficeAndExif,
   emptyReverseOsint,
@@ -1991,6 +1997,10 @@ export function sanitizeReconConfig(raw?: Partial<ReconConfig> | null): ReconCon
 
   return {
     screenshot: pick('screenshot'),
+    securityScorecard: pick('securityScorecard'),
+    exposureAndSecrets: pick('exposureAndSecrets'),
+    extendedDns: pick('extendedDns'),
+    linksAndHygiene: pick('linksAndHygiene'),
     business: pick('business'),
     registries: pick('registries'),
     bankingAndLegal: pick('bankingAndLegal'),
@@ -2295,7 +2305,10 @@ export async function runDomainRecon(
       config.saasAndTracking ||
       config.cloudAndCms ||
       config.documentMeta ||
-      config.officeAndExif);
+      config.officeAndExif ||
+      config.exposureAndSecrets ||
+      config.linksAndHygiene ||
+      config.securityScorecard);
 
   // Count exact active steps so progress bar reaches 100% accurately
   const totalSteps =
@@ -2304,6 +2317,7 @@ export async function runDomainRecon(
     (canCrawlSubpages || config.business ? 1 : 0) +
     (config.publicFiles ? 1 : 0) +
     (config.dns ? 1 : 0) +
+    (config.extendedDns ? 1 : 0) +
     (config.tls ? 1 : 0) +
     (config.rdapDomain ? 1 : 0) +
     (config.network ? 1 : 0) +
@@ -2322,8 +2336,11 @@ export async function runDomainRecon(
     (config.cloudAndCms ? 1 : 0) +
     (config.documentMeta ? 1 : 0) +
     (config.officeAndExif ? 1 : 0) +
+    (config.exposureAndSecrets ? 1 : 0) +
+    (config.linksAndHygiene ? 1 : 0) +
     (config.reputation ? 1 : 0) +
-    (config.reverseOsint ? 1 : 0);
+    (config.reverseOsint ? 1 : 0) +
+    (config.securityScorecard ? 1 : 0);
 
   const safeTotalSteps = Math.max(1, totalSteps);
   let completedSteps = 0;
@@ -3231,6 +3248,41 @@ export async function runDomainRecon(
         )
       : Promise.resolve(emptyReverseOsint(primaryIp));
 
+  const exposureAndSecretsPromise =
+    config.exposureAndSecrets && !signal?.aborted
+      ? trackStep(
+          'Higiena plików konfiguracyjnych i skan wycieków w HTML/JS',
+          'Sprawdzanie pozostałych źródeł OSINT...',
+          () => inspectExposureAndSecrets(origin, hostname, collectedPagesForDpo, signal)
+        )
+      : Promise.resolve(undefined);
+
+  const primaryMxForTlsa = dnsInfo.mx[0]?.exchange || null;
+  const extendedDnsPromise =
+    config.extendedDns && !signal?.aborted
+      ? trackStep(
+          'Rozszerzony audyt DNS (propagacja DoH, SRV, DANE/TLSA, IPv6)',
+          'Sprawdzanie pozostałych źródeł OSINT...',
+          () => inspectExtendedDns(hostname, apexDomain, primaryMxForTlsa, signal)
+        )
+      : Promise.resolve(undefined);
+
+  const linksAndHygienePromise =
+    config.linksAndHygiene && !signal?.aborted
+      ? trackStep(
+          'Audyt linków (404/przekierowania), Mixed Content, TTFB i SEO',
+          'Sprawdzanie pozostałych źródeł OSINT...',
+          () =>
+            inspectLinksAndHygiene(
+              finalUrlStr,
+              hostname,
+              capture?.html || '',
+              collectedPagesForDpo,
+              signal
+            )
+        )
+      : Promise.resolve(undefined);
+
   const [
     emailIntel,
     saasAndTracking,
@@ -3244,6 +3296,9 @@ export async function runDomainRecon(
     cloudAndCms,
     officeAndExif,
     reverseOsint,
+    exposureAndSecrets,
+    extendedDns,
+    linksAndHygiene,
   ] = await Promise.all([
     emailIntelPromise,
     saasAndTrackingPromise,
@@ -3257,6 +3312,9 @@ export async function runDomainRecon(
     cloudAndCmsPromise,
     officeAndExifPromise,
     reverseOsintPromise,
+    exposureAndSecretsPromise,
+    extendedDnsPromise,
+    linksAndHygienePromise,
   ]);
 
   const altSvcHeader = capture?.headers.get('alt-svc') || '';
@@ -3264,7 +3322,7 @@ export async function runDomainRecon(
     config.tlsAndMailAudit && !signal?.aborted
       ? await trackStep(
           'Audyt dostarczalności poczty (A–F, BIMI SVG) i protokołów TLS / HSTS Preload',
-          'Finalizowanie raportu rekonesansu...',
+          'Wyliczanie zbiorczej oceny bezpieczeństwa...',
           () =>
             inspectTlsAndMailAudit({
               hostname,
@@ -3283,21 +3341,7 @@ export async function runDomainRecon(
 
   diagnostics.cookiesStored = cookieJar?.size ?? 0;
 
-  options?.onProgress?.({
-    completedSteps: safeTotalSteps,
-    totalSteps: safeTotalSteps,
-    percent: 100,
-    currentStepLabel: 'Zakończono zbieranie danych',
-    completedLabels: [...completedLabels],
-    elapsedMs: Date.now() - startedAt,
-    crawlScannedPages: pagesScanned.length,
-    crawlTargetPages: pagesScanned.length,
-    crawlQueueSize: queueMap.size,
-    phonesFound: accumulator.phoneMap.size,
-    idsFound: accumulator.countIdentifiers(),
-  });
-
-  return {
+  const assembledResult: DomainReconResult = {
     targetUrl: rawUrl.trim(),
     finalUrl: finalUrlStr,
     origin,
@@ -3331,6 +3375,9 @@ export async function runDomainRecon(
     cloudAndCms,
     officeAndExif,
     reverseOsint,
+    exposureAndSecrets,
+    extendedDns,
+    linksAndHygiene,
     pagesScanned,
     pendingUrls: getPendingUrlsSnapshot(queueMap),
     skippedAlreadyScanned,
@@ -3338,6 +3385,32 @@ export async function runDomainRecon(
     warnings,
     diagnostics,
   };
+
+  if (config.securityScorecard && !signal?.aborted) {
+    assembledResult.securityScorecard = await trackStep(
+      'Karta oceny bezpieczeństwa (Security Scorecard 0–100) i poprawki',
+      'Finalizowanie raportu...',
+      async () => computeSecurityScorecard(assembledResult)
+    );
+  }
+
+  assembledResult.durationMs = Date.now() - startedAt;
+
+  options?.onProgress?.({
+    completedSteps: safeTotalSteps,
+    totalSteps: safeTotalSteps,
+    percent: 100,
+    currentStepLabel: 'Zakończono zbieranie danych',
+    completedLabels: [...completedLabels],
+    elapsedMs: Date.now() - startedAt,
+    crawlScannedPages: pagesScanned.length,
+    crawlTargetPages: pagesScanned.length,
+    crawlQueueSize: queueMap.size,
+    phonesFound: accumulator.phoneMap.size,
+    idsFound: accumulator.countIdentifiers(),
+  });
+
+  return assembledResult;
 }
 
 export async function runManualRecon(
@@ -3416,6 +3489,10 @@ export async function runManualRecon(
 
   const enabledModules: ReconConfig = {
     screenshot: false,
+    securityScorecard: false,
+    exposureAndSecrets: false,
+    extendedDns: false,
+    linksAndHygiene: false,
     business: true,
     registries: checkRegistries,
     bankingAndLegal: hasBankingSignals,

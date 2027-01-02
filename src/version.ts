@@ -11,9 +11,23 @@ export interface VersionEntry {
   notes: string[];
 }
 
-export const APP_VERSION = '1.10.3';
+export const APP_VERSION = '1.11.0';
 
 export const APP_VERSION_HISTORY: VersionEntry[] = [
+  {
+    version: '1.11.0',
+    date: '2027-01-02',
+    title:
+      'Ocena bezpieczeństwa (Scorecard A+–F + poprawki), higiena plików/sekretów, panel alertów (Watchlist), rozszerzony DNS, audyt linków/SEO oraz kopie JSON, tagi, notatki, Markdown i vCard',
+    notes: [
+      'Dodano moduł „Ocena bezpieczeństwa (Scorecard A+–F) i gotowe poprawki”: wylicza zbiorczą ocenę 0–100 w 5 filarach (TLS i HTTPS, Nagłówki i ciasteczka, Poczta i reputacja, Higiena plików i kodu, DNS i infrastruktura) oraz generuje gotowe do skopiowania fragmenty konfiguracyjne (Nginx, Apache .htaccess, DNS SPF/DMARC, Set-Cookie, CSP).',
+      'Dodano moduł „Higiena plików wrażliwych i wycieków sekretów”: sprawdza przypadkowe wystawienie plików konfiguracyjnych (/.env, /.git/HEAD, /phpinfo.php, /.DS_Store, /server-status, /wp-config.php.bak, /backup.zip, /.htaccess), otwarte indeksy katalogów (Directory Listing) oraz pasywnie wykrywa wzorce kluczy/tokenów w HTML i pierwszych 6 plikach JS — z obowiązkowym maskowaniem wartości.',
+      'Dodano widok „Alerty i wygasanie” (Watchlist) w panelu bocznym z licznikiem alertów: automatycznie monitoruje lokalną historię rekonesansów pod kątem wygasających certyfikatów SSL i domen RDAP (≤7/30/60 dni), wystawionych plików, wycieków sekretów, ryzyk Subdomain Takeover, DNSBL, rozbieżności DNS i zmian Diff — z filtrem tagów i przyciskiem szybkiego ponownego skanowania.',
+      'Dodano moduł „Rozszerzony audyt DNS (propagacja DoH, SRV, DANE/TLSA, IPv6)”: porównuje rekordy A/AAAA/MX/NS w 3 niezależnych resolverach DoH (Cloudflare 1.1.1.1, Google 8.8.8.8, Quad9 9.9.9.9), wyszukuje rekordy usługowe SRV, sprawdza rekordy DANE/TLSA (HTTPS 443 i MX 25) oraz testuje osiągalność strony po HTTPS nad IPv6.',
+      'Dodano moduł „Audyt linków (404), Mixed Content, TTFB i SEO”: mierzy TTFB i rozmiar HTML, wykrywa uszkodzone linki (4xx/5xx) i łańcuchy/pętle przekierowań, identyfikuje aktywny i pasywny Mixed Content (http:// na stronie https://) oraz podstawy SEO/dostępności (title, meta description, canonical, lang, viewport, H1, hreflang, obrazy bez alt) z oceną 0–100.',
+      'Rozszerzono ergonomię i eksporty (29 modułów OSINT łącznie): pełny Eksport i Import kopii zapasowej przestrzeni roboczej (adresownik-backup-v1 JSON) w Historii, własne Tagi i Notatki audytora (zapisywane lokalnie i osadzane w raportach Markdown oraz PDF), eksport raportu OSINT do Markdown (.md) oraz eksport kontaktów ze Skanera do formatu książki adresowej vCard 3.0 (.vcf).',
+    ],
+  },
   {
     version: '1.10.3',
     date: '2027-01-01',

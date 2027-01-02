@@ -41,6 +41,10 @@ function pickExistingPath(candidates: string[]): string | null {
 }
 
 const RECON_MODULE_ORDER: Array<keyof ReconConfig> = [
+  'securityScorecard',
+  'exposureAndSecrets',
+  'extendedDns',
+  'linksAndHygiene',
   'screenshot',
   'business',
   'registries',
@@ -509,18 +513,18 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
       ['Data wygenerowania PDF', generatedAt],
       [
         'Zakres dokumentacji',
-        'Skaner e-mail (URL, podstrony, subdomeny crt.sh 10–100, weryfikacja MX bez wysyłki, eksport Excel .xlsx / CSV / JSON), 11 ustawień crawlera, 25 modułów rekonesansu OSINT (w tym rachunki IBAN/BDO/e-commerce, komunikatory i zespół, audyt dostarczalności poczty i TLS, chmura/CMS/JS, metadane Office i EXIF/GPS, powiązania Reverse OSINT), porównywarka zmian (Diff), graf powiązań OSINT, wspólny raport PDF, instrukcja uruchomienia lokalnego, wymagania hostingu, klauzula prawna oraz pełna historia wersji.',
+        'Skaner e-mail (URL, podstrony, subdomeny crt.sh 10–100, weryfikacja MX bez wysyłki, eksport Excel .xlsx / vCard .vcf / CSV / JSON), 11 ustawień crawlera, 29 modułów rekonesansu OSINT (w tym Ocena bezpieczeństwa Scorecard A+–F z poprawkami Nginx/Apache/DNS, higiena plików i zamaskowanych sekretów, rozszerzony DNS DoH/SRV/TLSA/IPv6, audyt linków 404/Mixed Content/TTFB/SEO), panel „Alerty i wygasanie” (Watchlist), tagi i notatki audytora, kopia zapasowa JSON, porównywarka zmian (Diff), graf powiązań OSINT, eksport Markdown (.md) i wspólny raport PDF, instrukcja uruchomienia lokalnego, wymagania hostingu, klauzula prawna oraz pełna historia wersji.',
       ],
     ]);
 
     // Table of contents box
     const tocItems = [
       '01.  Wprowadzenie, prywatność danych, interfejs i tryb dzień/noc',
-      '02.  Skaner e-mail: ekstrakcja, subdomeny crt.sh, weryfikacja MX i eksport Excel (.xlsx)',
+      '02.  Skaner e-mail: ekstrakcja, subdomeny crt.sh, weryfikacja MX i eksport Excel / vCard',
       '03.  Szczegółowy opis 11 ustawień crawlera i zabezpieczeń sieciowych',
-      '04.  Pasywny rekonesans OSINT, graf powiązań, porównywarka zmian (Diff) i wspólny PDF',
-      '05.  Szczegółowy opis wszystkich 25 modułów rekonesansu (przełączniki TAK / NIE)',
-      '06.  Historia skanowań, wznawianie serii oraz podgląd robots.txt i security.txt',
+      '04.  Pasywny rekonesans OSINT, Scorecard, tagi/notatki, Diff, graf, Markdown i PDF',
+      '05.  Szczegółowy opis wszystkich 29 modułów rekonesansu (przełączniki TAK / NIE)',
+      '06.  Alerty i wygasanie (Watchlist), historia, kopie JSON i pliki robots/security.txt',
       '07.  Uruchomienie lokalne, wymagania hostingu, bezpieczeństwo, RODO i problemy',
       '08.  Historia zmian i nowości w kolejnych wersjach (aktualizowana automatycznie)',
     ];
@@ -563,7 +567,7 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
     drawBulletList([
       {
         lead: 'Panel boczny (Nawigacja)',
-        body: 'Pozwala przełączać się między trzema głównymi widokami: „Skaner strony”, „Rekonesans domeny” oraz „Historia skanowań”. W dolnej części panelu znajdują się ostatnio skanowane domeny, przycisk pobierania tej instrukcji w PDF oraz okno „Opis wersji” z historią zmian i klauzulą edukacyjną.',
+        body: 'Pozwala przełączać się między czterema głównymi widokami: „Skaner strony”, „Rekonesans domeny”, „Alerty i wygasanie” (z licznikiem alertów wygasających certyfikatów SSL/domen RDAP i krytycznych ustaleń) oraz „Historia skanowań” (z pełną kopią zapasową JSON). W dolnej części panelu znajdują się ostatnio skanowane domeny, przycisk pobierania tej instrukcji w PDF oraz okno „Opis wersji” z historią zmian i klauzulą edukacyjną.',
       },
       {
         lead: 'Górny pasek narzędziowy',
@@ -615,8 +619,8 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
         body: 'Po kliknięciu „Wyciągnij adresy” aplikacja na bieżąco wyświetla pasek postępu, aktualnie pobieraną partię podstron (lub skanowaną subdomenę crt.sh), licznik znalezionych adresów oraz od razu wypełnia tabelę wyników. W dowolnej chwili możesz kliknąć „Zatrzymaj” — wszystkie zebrane dotąd adresy i kolejka pozostałych podstron zostaną zachowane.',
       },
       {
-        lead: 'Krok 4 — Weryfikacja jakości e-maili (MX bez wysyłki) i eksport Excel (.xlsx)',
-        body: 'Kliknij przycisk „Zweryfikuj e-maile (MX)” nad tabelą wyników, aby bez wysyłania jakichkolwiek wiadomości sprawdzić składnię adresu, aktywność serwerów poczty DNS MX (oraz Null MX / A/AAAA), wykryć tymczasowe domeny (disposable), darmową pocztę (webmail), adresy automatyczne (no-reply) i skrzynki działowe (role-based) wraz z punktacją 0–100. Wyniki można sortować po kolumnie „Jakość (MX)”, edytować w wierszu oraz eksportować jako natywny skoroszyt Excel (.xlsx z 4 arkuszami: Wszystkie kontakty, Osoby, Działy i ogólne, Podsumowanie), CSV (UTF-8 BOM) lub JSON.',
+        lead: 'Krok 4 — Weryfikacja jakości e-maili (MX bez wysyłki) i eksport Excel / vCard',
+        body: 'Kliknij przycisk „Zweryfikuj e-maile (MX)” nad tabelą wyników, aby bez wysyłania jakichkolwiek wiadomości sprawdzić składnię adresu, aktywność serwerów poczty DNS MX (oraz Null MX / A/AAAA), wykryć tymczasowe domeny (disposable), darmową pocztę (webmail), adresy automatyczne (no-reply) i skrzynki działowe (role-based) wraz z punktacją 0–100. Wyniki można sortować po kolumnie „Jakość (MX)”, edytować w wierszu oraz eksportować jako natywny skoroszyt Excel (.xlsx z 4 arkuszami), książkę adresową vCard 3.0 (.vcf — Outlook, Apple Contacts, Thunderbird, telefony), CSV (UTF-8 BOM) lub JSON.',
       },
     ]);
 
@@ -672,11 +676,15 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
     drawBulletList([
       {
         lead: 'Wybór modułów (TAK / NIE)',
-        body: 'Rozwiń sekcję „Zakres poszukiwań” i włącz tylko potrzebne moduły (z 25 dostępnych — obejmujących m.in. rachunki bankowe IBAN z walidacją MOD-97 i Białą Listą VAT, BDO i e-commerce, komunikatory i zespół, ocenę dostarczalności poczty A+–F i audyt TLS 1.0–1.3/HSTS Preload, zasoby chmurowe i wtyczki CMS, metadane Office/EXIF-GPS, powiązania Reverse OSINT, aktywne subdomeny z ryzykiem Takeover, IOD/RODO oraz GitHub). Przyciski „Wszystkie TAK” i „Wszystkie NIE” pozwalają błyskawicznie zmienić cały zestaw.',
+        body: 'Rozwiń sekcję „Zakres poszukiwań” i włącz tylko potrzebne moduły (z 29 dostępnych — obejmujących m.in. Ocenę bezpieczeństwa Scorecard A+–F z gotowymi poprawkami Nginx/Apache/DNS, higienę wystawionych plików i zamaskowanych sekretów, rozszerzony DNS DoH/SRV/TLSA/IPv6, audyt linków 404/Mixed Content/TTFB/SEO, rachunki IBAN/BDO, komunikatory/zespół, pocztę i TLS, chmurę/CMS, Office/EXIF-GPS, Reverse OSINT, aktywne subdomeny z ryzykiem Takeover, IOD/RODO i GitHub). Przyciski „Wszystkie TAK” i „Wszystkie NIE” pozwalają błyskawicznie zmienić cały zestaw.',
+      },
+      {
+        lead: 'Ocena bezpieczeństwa (Scorecard A+–F), tagi i notatki audytora',
+        body: 'Moduł Scorecard ocenia domenę w skali 0–100 w 5 filarach bezpieczeństwa i generuje gotowe do skopiowania poprawki konfiguracyjne (Nginx, Apache, DNS, Set-Cookie, CSP). Nad raportem możesz przypisać własne tagi (np. „Własna”, „Lab”, „Do poprawy”) oraz zapisać notatki audytora, które trafiają do eksportu Markdown (.md), raportu PDF oraz filtrów w panelu „Alerty i wygasanie”.',
       },
       {
         lead: 'Wizualna mapa powiązań (Interaktywny graf OSINT)',
-        body: 'W zakładce „Mapa powiązań” (oraz na górze widoku „Wszystkie”) aplikacja rysuje interaktywny graf wektorowy łączący domenę główną z aktywnymi subdomenami, domenami współdzielonymi (SAN/Reverse IP), infrastrukturą IP/ASN/MX/NS i chmurą, narzędziami SaaS i ID analitycznymi, rejestrami/IBAN/IOD/GitHub oraz kontaktami e-mail i komunikatorami. Graf obsługuje przybliżanie, przesuwanie, filtrowanie kategorii, podgląd szczegółów i eksport SVG.',
+        body: 'W zakładce „Mapa powiązań” (oraz na górze widoku „Wszystkie”) aplikacja rysuje interaktywny graf wektorowy łączący domenę główną z aktywnymi subdomenami, domenami współdzielonymi (SAN/Reverse IP), infrastrukturą IP/ASN/MX/NS/SRV i chmurą, krytycznymi alertami plików, narzędziami SaaS i ID analitycznymi, rejestrami/IBAN/IOD/GitHub oraz kontaktami e-mail i komunikatorami. Graf obsługuje przybliżanie, przesuwanie, filtrowanie kategorii, podgląd szczegółów i eksport SVG.',
       },
       {
         lead: 'Porównywarka zmian (Diff) i powiązania w historii lokalnej',
@@ -687,8 +695,8 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
         body: 'Jeśli docelowa strona blokuje automatyczne pobieranie (Cloudflare, WAF, HTTP 403), skopiuj treść strony (np. zakładkę Kontakt, Regulamin lub Politykę prywatności) z własnej przeglądarki i wklej ją w zakładce „Wklej tekst / HTML”. System wyciągnie telefony, rachunki IBAN, BDO, płatności/kurierów, komunikatory, dane zespołu, IOD/RODO, NIP, REGON, KRS, VAT-EU, sprawdzi je w rejestrach MF/KRS/VIES i połączy z raportem tej samej domeny.',
       },
       {
-        lead: 'Wspólny raport PDF (OSINT + kontakty e-mail ze Skanera) i JSON',
-        body: 'Jeśli w historii Skanera zapisane są adresy e-mail dla tej samej domeny, obok przycisku „Pobierz PDF” pojawia się opcja „Dołącz e-maile ze Skanera”. Jej zaznaczenie generuje jeden kompletny raport audytowy A4 zawierający wszystkie 25 modułów OSINT oraz połączoną tabelę znalezionych kontaktów wraz z wynikami weryfikacji MX.',
+        lead: 'Wspólny raport PDF, eksport Markdown (.md) i JSON',
+        body: 'Jeśli w historii Skanera zapisane są adresy e-mail dla tej samej domeny, obok przycisku „Pobierz PDF” pojawia się opcja „Dołącz e-maile ze Skanera”. Jej zaznaczenie generuje jeden kompletny raport audytowy A4 zawierający wszystkie 29 modułów OSINT, tagi/notatki audytora oraz połączoną tabelę kontaktów z wynikami MX. Ten sam raport można pobrać także jako plik Markdown (.md) gotowy do dokumentacji, Obsidian, Notion lub Wiki oraz jako surowy JSON.',
       },
     ]);
 
@@ -703,12 +711,12 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
     // =========================================================================
     drawChapterHeader(
       '05',
-      'Szczegółowy opis wszystkich 25 modułów rekonesansu',
+      'Szczegółowy opis wszystkich 29 modułów rekonesansu',
       'Co dokładnie sprawdza każdy przełącznik TAK / NIE, co oznaczają zebrane dane i kiedy go użyć.'
     );
 
     drawParagraph(
-      'Poniższa lista opisuje wszystkie 25 modułów dostępnych w panelu „Zakres poszukiwań” Rekonesansu domeny. Te same zwięzłe opisy są dostępne w aplikacji po kliknięciu ikonki (i) obok każdego przełącznika.'
+      'Poniższa lista opisuje wszystkie 29 modułów dostępnych w panelu „Zakres poszukiwań” Rekonesansu domeny. Te same zwięzłe opisy są dostępne w aplikacji po kliknięciu ikonki (i) obok każdego przełącznika.'
     );
 
     RECON_MODULE_ORDER.forEach((key, idx) => {
@@ -721,13 +729,18 @@ export async function generateManualPdfBuffer(): Promise<Buffer> {
     // =========================================================================
     drawChapterHeader(
       '06',
-      'Historia skanowań, wznawianie serii oraz podgląd robots.txt i security.txt',
-      'Jak wracać do poprzednich analiz, eksportować wyniki na dysk i sprawdzać pliki kontrolne domeny.'
+      'Alerty i wygasanie (Watchlist), historia, kopie JSON i pliki kontrolne',
+      'Jak monitorować własne domeny, tworzyć kopie zapasowe przestrzeni roboczej i wznawiać serie.'
     );
 
-    drawSubHeading('Lokalna historia skanowań, eksport na dysk i wznawianie dużych witryn');
+    drawSubHeading('Panel „Alerty i wygasanie” (Watchlist własnych domen)');
     drawParagraph(
-      'Każde zakończone lub zatrzymane skanowanie automatycznie zapisuje się w lokalnej historii przeglądarki (localStorage), bez przechowywania Twoich wyników na serwerze. W zakładce „Historia skanowań” (oraz w panelu bocznym) możesz błyskawicznie otworzyć poprzedni wynik bez ponownego łączenia się ze stroną, usunąć pojedynczy wpis lub wyczyścić całą historię. Aby zarchiwizować dane na stałe, skorzystaj z przycisków eksportu na dysk: wieloarkuszowego Excela (.xlsx), CSV (UTF-8 BOM) i JSON w Skanerze oraz wspólnego raportu PDF (OSINT + e-maile), grafu wektorowego SVG i surowego JSON w Rekonesansie.'
+      'Zakładka „Alerty i wygasanie” analizuje lokalną historię rekonesansów i automatycznie tworzy tablicę monitoringu własnych domen. Wskazuje wygasające certyfikaty SSL i domeny RDAP (progi 7, 30 i 60 dni), wykryte wystawione pliki wrażliwe lub sekrety, ryzyka Subdomain Takeover, wpisy DNSBL, rozbieżności propagacji DNS, niskie oceny poczty/Scorecard oraz wykryte zmiany Diff. Umożliwia filtrowanie po statusie i własnych tagach oraz ponowne przeskanowanie domeny jednym kliknięciem.'
+    );
+
+    drawSubHeading('Lokalna historia, kopia zapasowa JSON, eksport na dysk i wznawianie serii');
+    drawParagraph(
+      'Każde zakończone lub zatrzymane skanowanie automatycznie zapisuje się w lokalnej historii przeglądarki (localStorage), bez przechowywania Twoich wyników na serwerze. W zakładce „Historia skanowań” dostępny jest panel kopii zapasowej (Eksportuj / Importuj kopię JSON — format adresownik-backup-v1), który pozwala w jednym pliku przenieść na inny komputer całą historię skanów e-mail, raporty OSINT z migawkami Diff, tagi, notatki oraz ustawienia crawlera i rekonesansu. Pojedyncze raporty możesz zapisać na dysk jako Excel (.xlsx), vCard (.vcf), CSV, Markdown (.md), SVG, JSON lub PDF.'
     );
     drawParagraph(
       'Jeśli strona zawiera setki podstron, nie musisz skanować wszystkiego naraz. Ustaw mniejszą partię (np. 30 lub 50 podstron) i pozostaw zaznaczoną opcję „Pomijaj już przeskanowane podstrony”. Po zakończeniu pierwszej serii aplikacja wyświetli liczbę pozostałych adresów w kolejce oraz przycisk „Skanuj kolejną serię” — nowe wyniki zostaną automatycznie scalone z poprzednimi.'

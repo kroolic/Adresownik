@@ -169,9 +169,56 @@ export function triggerFileDownload(content: string, filename: string, mimeType:
   setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 }
 
+function escapeVcardField(value: string): string {
+  return (value || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .trim();
+}
+
+export function contactsToVcard(contacts: ExtractedContact[], siteName?: string): string {
+  const cards: string[] = [];
+  for (const c of contacts) {
+    if (!c.email) continue;
+    const fn = c.recipientName.trim() || c.email.split('@')[0] || c.email;
+    const parts = fn.split(/\s+/).filter(Boolean);
+    const structuredN =
+      c.category === 'person' && parts.length >= 2
+        ? `${escapeVcardField(parts[parts.length - 1])};${escapeVcardField(parts.slice(0, -1).join(' '))};;;`
+        : `;${escapeVcardField(fn)};;;`;
+
+    const lines = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      `FN:${escapeVcardField(fn)}`,
+      `N:${structuredN}`,
+      `EMAIL;TYPE=INTERNET:${escapeVcardField(c.email)}`,
+    ];
+    if (c.role.trim()) {
+      lines.push(`TITLE:${escapeVcardField(c.role)}`);
+    }
+    if (siteName?.trim()) {
+      lines.push(`ORG:${escapeVcardField(siteName)}`);
+    }
+    if (c.sourceUrl && isSafeHttpUrl(c.sourceUrl)) {
+      lines.push(`URL:${escapeVcardField(c.sourceUrl)}`);
+    }
+    const noteBits: string[] = [`Typ: ${labelCategory(c.category)}`];
+    if (c.verification) {
+      noteBits.push(`MX: ${labelVerificationStatus(c.verification.status)} (${c.verification.score}/100)`);
+    }
+    lines.push(`NOTE:${escapeVcardField(noteBits.join(' | '))}`);
+    lines.push('END:VCARD');
+    cards.push(lines.join('\r\n'));
+  }
+  return cards.join('\r\n');
+}
+
 export function buildExportFilename(
   siteName: string,
-  ext: 'csv' | 'json' | 'pdf' | 'xlsx' | 'svg'
+  ext: 'csv' | 'json' | 'pdf' | 'xlsx' | 'svg' | 'md' | 'vcf'
 ): string {
   const slug = (siteName || 'adresy')
     .toLowerCase()

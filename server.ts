@@ -655,7 +655,12 @@ async function startServer() {
     }
 
     const body = req.body as
-      | { result?: DomainReconResult; contacts?: ExtractedContact[] }
+      | {
+          result?: DomainReconResult;
+          contacts?: ExtractedContact[];
+          tags?: unknown;
+          notes?: unknown;
+        }
       | undefined;
     const report = body?.result;
     if (!report || typeof report !== 'object' || typeof report.hostname !== 'string') {
@@ -664,9 +669,17 @@ async function startServer() {
     }
 
     const contacts = sanitizeAttachedContacts(body?.contacts);
+    const tags = Array.isArray(body?.tags)
+      ? body.tags
+          .filter((t): t is string => typeof t === 'string')
+          .map((t) => t.trim().slice(0, 32))
+          .filter(Boolean)
+          .slice(0, 12)
+      : [];
+    const notes = typeof body?.notes === 'string' ? body.notes.trim().slice(0, 4000) : '';
 
     try {
-      const pdfBuffer = await generateReconPdfBuffer(report, { contacts });
+      const pdfBuffer = await generateReconPdfBuffer(report, { contacts, tags, notes });
       const safeHost = sanitizePdfFilenameHost(report.hostname);
       const dateStamp = new Date().toISOString().slice(0, 10);
       const filename =

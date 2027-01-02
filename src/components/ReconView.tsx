@@ -44,6 +44,7 @@ import {
   triggerFileDownload,
 } from '../utils/export.ts';
 import { RECON_TOGGLE_HELP } from '../utils/optionHelp.ts';
+import { reconToMarkdown } from '../utils/markdownExport.ts';
 import { RECON_DESCRIPTIONS } from '../utils/reconDescriptions.ts';
 import { AppLogo } from './AppLogo.tsx';
 import {
@@ -62,9 +63,12 @@ import { ReconDeepOsintSections } from './ReconDeepOsintSections.tsx';
 import { ReconDiffView } from './ReconDiffView.tsx';
 import { ReconExtendedSections } from './ReconExtendedSections.tsx';
 import { ReconIntelligenceSections } from './ReconIntelligenceSections.tsx';
+import { ReconSecurityAuditSections } from './ReconSecurityAuditSections.tsx';
+import { RecordTagsNotesBar } from './RecordTagsNotesBar.tsx';
 
 type ReconSectionTab =
   | 'all'
+  | 'security'
   | 'graph'
   | 'diff'
   | 'business'
@@ -113,6 +117,9 @@ interface ReconViewProps {
   onSendToEmailScanner: (url: string) => void;
   allReconHistory?: SavedReconRecord[];
   previousSnapshots?: DomainReconResult[];
+  tags?: string[];
+  notes?: string;
+  onUpdateRecordMeta?: (next: { tags?: string[]; notes?: string }) => void;
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -177,6 +184,9 @@ export function ReconView({
   onSendToEmailScanner,
   allReconHistory = [],
   previousSnapshots = [],
+  tags = [],
+  notes = '',
+  onUpdateRecordMeta,
 }: ReconViewProps) {
   const [reconInputMode, setReconInputMode] = useState<'url' | 'manual'>('url');
   const [manualContent, setManualContent] = useState('');
@@ -237,6 +247,20 @@ export function ReconView({
     );
   };
 
+  const handleExportMarkdown = () => {
+    if (!result) return;
+    const md = reconToMarkdown(result, {
+      tags,
+      notes,
+      attachedContacts: includeScannerContactsInPdf ? matchedScannerContacts : [],
+    });
+    triggerFileDownload(
+      md,
+      buildExportFilename(`rekonesans-${result.hostname}`, 'md'),
+      'text/markdown;charset=utf-8;'
+    );
+  };
+
   const summaryStats = useMemo(() => {
     if (!result) return null;
     const foundFiles = result.publicFiles.filter((f) => f.found).length;
@@ -265,6 +289,14 @@ export function ReconView({
   const visibleTabIds = useMemo(() => {
     const ids = new Set<ReconSectionTab>(['all', 'graph', 'diff']);
     if (
+      resultModules.securityScorecard ||
+      resultModules.exposureAndSecrets ||
+      resultModules.linksAndHygiene ||
+      Boolean(result?.securityScorecard)
+    ) {
+      ids.add('security');
+    }
+    if (
       resultModules.business ||
       resultModules.registries ||
       resultModules.bankingAndLegal ||
@@ -281,7 +313,8 @@ export function ReconView({
       resultModules.tls ||
       resultModules.rdapDomain ||
       resultModules.network ||
-      resultModules.tlsAndMailAudit
+      resultModules.tlsAndMailAudit ||
+      resultModules.extendedDns
     ) {
       ids.add('dns_tls');
     }
@@ -299,7 +332,7 @@ export function ReconView({
       ids.add('deep');
     }
     return ids;
-  }, [resultModules]);
+  }, [resultModules, result?.securityScorecard]);
 
   const activeSectionTab: ReconSectionTab = visibleTabIds.has(sectionTab) ? sectionTab : 'all';
 
@@ -1228,6 +1261,11 @@ export function ReconView({
             </div>
           )}
 
+          {/* Custom Tags & Auditor Notes (saved locally and included in Markdown/PDF) */}
+          {onUpdateRecordMeta && (
+            <RecordTagsNotesBar tags={tags} notes={notes} onUpdate={onUpdateRecordMeta} />
+          )}
+
           {/* Section Filter Tabs & Report Actions */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div
@@ -1238,6 +1276,17 @@ export function ReconView({
               {(
                 [
                   { id: 'all' as const, label: 'Wszystkie', visible: true },
+                  {
+                    id: 'security' as const,
+                    label: result.securityScorecard
+                      ? `Audyt i ocena (${result.securityScorecard.grade})`
+                      : 'Audyt i ocena',
+                    visible:
+                      resultModules.securityScorecard ||
+                      resultModules.exposureAndSecrets ||
+                      resultModules.linksAndHygiene ||
+                      Boolean(result.securityScorecard),
+                  },
                   { id: 'graph' as const, label: 'Mapa powiązań', visible: true },
                   {
                     id: 'diff' as const,
@@ -1275,7 +1324,8 @@ export function ReconView({
                       resultModules.tls ||
                       resultModules.rdapDomain ||
                       resultModules.network ||
-                      resultModules.tlsAndMailAudit,
+                      resultModules.tlsAndMailAudit ||
+                      resultModules.extendedDns,
                   },
                   {
                     id: 'subdomains' as const,
@@ -1332,6 +1382,15 @@ export function ReconView({
               )}
               <button
                 type="button"
+                onClick={handleExportMarkdown}
+                title="Pobierz pełny raport w formacie Markdown (.md) do dokumentacji, Obsidian, Notion lub Wiki"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+              >
+                <FileText className="w-3.5 h-3.5 text-slate-500" />
+                <span>Markdown (.md)</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleExportJson}
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
               >
@@ -1382,6 +1441,21 @@ export function ReconView({
               </button>
             </div>
           </div>
+
+          {/* Security Scorecard, Exposure & Secret Hygiene, Extended DNS & Links/Hygiene Audits */}
+          <ReconSecurityAuditSections
+            result={result}
+            showScorecard={
+              showSection('security') &&
+              (resultModules.securityScorecard || Boolean(result.securityScorecard))
+            }
+            showExposure={showSection('security') && resultModules.exposureAndSecrets}
+            showExtendedDns={
+              (showSection('dns_tls') || activeSectionTab === 'security') &&
+              resultModules.extendedDns
+            }
+            showLinksHygiene={showSection('security') && resultModules.linksAndHygiene}
+          />
 
           {/* Interactive OSINT Relationship Graph */}
           {showSection('graph') && (

@@ -2,7 +2,7 @@
 
 **Adresownik** to otwarte narzędzie (open-source) do automatycznego wyszukiwania publicznych adresów e-mail wraz z dopasowaniem nazw adresatów oraz do przeprowadzania **pasywnego rekonesansu OSINT domen internetowych** — całkowicie **bez płatnych kluczy API** i z możliwością wygenerowania kompletnego raportu **PDF** z opisem znaczenia każdej wykrytej informacji.
 
-> **Wersja:** `1.10.3` · **Stack:** React 19, TypeScript, Vite, Tailwind CSS, Node.js, Express, PDFKit, write-excel-file (`.xlsx`)
+> **Wersja:** `1.11.0` · **Stack:** React 19, TypeScript, Vite, Tailwind CSS, Node.js, Express, PDFKit, write-excel-file (`.xlsx`)
 
 ---
 
@@ -27,13 +27,17 @@
 - **Podgląd `robots.txt` i `security.txt`**: szybkie otwieranie i kopiowanie zawartości plików kontrolnych domeny bezpośrednio z formularza skanera.
 - **Tryb „Wklej tekst / HTML”**: ręczna analiza skopiowanej treści dla stron wymagających logowania lub chronionych przez WAF/Cloudflare.
 - **11 konfigurowalnych zabezpieczeń crawlera**: respektowanie `robots.txt` i `Crawl-delay`, Rate Limiter, Exponential Backoff dla `429`/`503`, Circuit Breaker, własny User-Agent, kompresja HTTP, Cookie Jar sesji, kontrola przekierowań, normalizacja URL (usuwanie `utm_*`), limity czasu oraz wykrywanie publicznych endpointów API / `security.txt`.
-- **Edycja i eksport (Excel `.xlsx`, CSV, JSON)**: edycja nazw/stanowisk w tabeli, niezależne sortowanie po każdej kolumnie, wyszukiwanie i filtrowanie, lokalna historia w przeglądarce oraz eksport na dysk do wieloarkuszowego **Excela (`.xlsx` — 4 arkusze: Wszystkie kontakty, Osoby, Działy i ogólne, Podsumowanie)**, **CSV** (UTF-8 BOM) i **JSON**.
+- **Edycja i eksport (Excel `.xlsx`, vCard `.vcf`, CSV, JSON)**: edycja nazw/stanowisk w tabeli, niezależne sortowanie po każdej kolumnie, wyszukiwanie i filtrowanie, lokalna historia w przeglądarce oraz eksport na dysk do wieloarkuszowego **Excela (`.xlsx` — 4 arkusze)**, książki adresowej **vCard 3.0 (`.vcf` — Outlook, Apple Contacts, Thunderbird, telefon)**, **CSV** (UTF-8 BOM) i **JSON**.
 
-### 2. Rekonesans domeny (25 modułów OSINT bez kluczy API), Graf powiązań i Porównywarka zmian (Diff)
-Każdy z **25 modułów** można niezależnie włączać/wyłączać przełącznikami **TAK / NIE**, a wyniki prezentowane są z **czytelnym opisem po polsku** (co to za dane i co oznaczają w praktyce):
+### 2. Rekonesans domeny (29 modułów OSINT bez kluczy API), Scorecard, Watchlist, Graf powiązań i Porównywarka zmian (Diff)
+Każdy z **29 modułów** można niezależnie włączać/wyłączać przełącznikami **TAK / NIE**, a wyniki prezentowane są z **czytelnym opisem po polsku** (co to za dane i co oznaczają w praktyce):
 
 | Obszar | Zakres analizowanych danych |
 | --- | --- |
+| **Ocena bezpieczeństwa (Scorecard A+–F) i gotowe poprawki** | Zbiorcza ocena `0–100` (`A+`–`F`) w 5 filarach (TLS/HTTPS, Nagłówki/ciasteczka, Poczta/reputacja, Higiena plików/kodu, DNS/infrastruktura), lista priorytetowych braków oraz gotowe do skopiowania fragmenty konfiguracyjne (Nginx, Apache `.htaccess`, DNS SPF/DMARC, `Set-Cookie`, CSP) |
+| **Higiena plików wrażliwych i wycieków sekretów** | Bezpieczne sprawdzenie przypadkowego wystawienia plików (`/.env`, `/.git/HEAD`, `/phpinfo.php`, `/.DS_Store`, `/server-status`, `/wp-config.php.bak`, `/backup.zip`, `/.htaccess`), otwartych indeksów katalogów (*Directory Listing*) oraz pasywne wykrywanie wzorców kluczy/tokenów w HTML i pierwszych 6 plikach JS — z obowiązkowym maskowaniem wartości |
+| **Rozszerzony audyt DNS (DoH, SRV, DANE/TLSA, IPv6)** | Porównanie propagacji rekordów `A`/`AAAA`/`MX`/`NS` w 3 niezależnych resolverach DoH (`1.1.1.1`, `8.8.8.8`, `9.9.9.9`), wykrywanie usług `SRV`, sprawdzenie rekordów `DANE/TLSA` (`_443._tcp` i `_25._tcp` dla głównego MX) oraz test osiągalności HTTPS po IPv6 |
+| **Audyt linków (404), Mixed Content, TTFB i SEO** | Pomiar TTFB i rozmiaru HTML, wykrywanie uszkodzonych linków (`4xx`/`5xx`) oraz łańcuchów/pętli przekierowań, aktywny i pasywny *Mixed Content* (`http://` na `https://`) oraz podstawy SEO/dostępności (`title`, `meta description`, `canonical`, `lang`, `viewport`, `H1`, `hreflang`, obrazy bez `alt`) z oceną `0–100` |
 | **Miniaturka strony** | Zrzut ekranu strony głównej (lub fallback `og:image`) z podglądem powiększenia i osadzeniem w PDF |
 | **Dane firmowe i metadane** | Telefony (wszystkie formaty PL/UE), adresy (z linkami Google Maps / OpenStreetMap), godziny otwarcia, NIP, REGON, KRS, VAT-EU, profile social media, kanały RSS/Atom, OpenGraph/Twitter, Schema.org JSON-LD |
 | **Rejestry publiczne PL/UE** | Biała Lista VAT MF (wyszukiwanie po NIP i REGON, reprezentanci, rachunki), otwarte API KRS (zarząd, PKD, kapitał), EU VIES + skróty do wyszukiwarek CEIDG, GUS REGON i KRS |
@@ -55,15 +59,15 @@ Każdy z **25 modułów** można niezależnie włączać/wyłączać przełączn
 | **Reputacja i GLEIF** | Sprawdzanie list reputacyjnych DNSBL (IP i domena) oraz bezkluczowy rejestr podmiotów prawnych GLEIF (LEI) |
 | **Reverse OSINT i ewolucja historyczna** | Inne domeny ze wspólnego certyfikatu TLS (SAN), sąsiednie domeny na tym samym IP (Reverse IP), historyczne migawki z Wayback Machine (zmiany tytułu, CMS, NIP, telefonów w czasie) oraz automatyczne powiązania między domenami z lokalnej historii (wspólny IP, NIP, GTM/GA4/Pixel, Favicon `mmh3`) |
 | **Porównywarka zmian (Diff)** | Automatyczna archiwizacja do 4 poprzednich migawek każdej domeny i interaktywne porównanie dowolnych dwóch skanów (dodane/usunięte subdomeny, zmiany IP/ASN/DNS/SSL, oceny poczty, nagłówków, wtyczek CMS, zarządu KRS, rachunków IBAN i telefonów) |
-| **Wizualna mapa powiązań (Graf OSINT)** | Interaktywny graf wektorowy (zoom, przesuwanie, filtrowanie kategorii, inspektor szczegółów, eksport **SVG**) łączący domenę z subdomenami, domenami SAN/RevIP, IP/ASN/MX/chmurą, SaaS, rejestrami/IBAN/IOD/GitHub, e-mailami i komunikatorami |
-| **Wspólny raport PDF i JSON** | Pełny raport **PDF** (z polskimi znakami, logo, miniaturką strony, wszystkimi 25 modułami OSINT i opisami każdego punktu) z opcją dołączenia kontaktów e-mail ze Skanera (wraz z weryfikacją MX) oraz eksport surowego **JSON** |
+| **Wizualna mapa powiązań (Graf OSINT)** | Interaktywny graf wektorowy (zoom, przesuwanie, filtrowanie kategorii, inspektor szczegółów, eksport **SVG**) łączący domenę z subdomenami, domenami SAN/RevIP, IP/ASN/MX/SRV/chmurą, alertami plików, SaaS, rejestrami/IBAN/IOD/GitHub, e-mailami i komunikatorami |
+| **Wspólny raport PDF, Markdown (`.md`) i JSON** | Pełny raport **PDF** (z polskimi znakami, logo, miniaturką, tagami/notatkami audytora i wszystkimi 29 modułami OSINT) z opcją dołączenia kontaktów e-mail ze Skanera, eksport do **Markdown (`.md`)** (Obsidian, Notion, Wiki) oraz surowy **JSON** |
 
-### 3. Instrukcja obsługi PDF, nawigacja, logo i ergonomia pracy
-- **Pełna instrukcja obsługi w PDF**: pobierana jednym kliknięciem z górnego paska, panelu bocznego oraz okna wersji — zawiera szczegółowy opis wszystkich funkcji Skanera (w tym weryfikacji MX i eksportu `.xlsx`), 11 ustawień crawlera, 25 modułów OSINT, porównywarki zmian (Diff), grafu powiązań, wspólnego PDF, wdrożenia w `/adresownik` oraz automatycznie synchronizowany rozdział z historią zmian każdej wersji.
-- **Logo aplikacji i szybki powrót na stronę główną**: wektorowe logo Adresownika (identyczne w interfejsie WWW, ikonie `favicon` i dokumentach PDF) widoczne na stronie głównej (Skaner i Rekonesans) i w panelu bocznym, a także jako **klikalny przycisk w górnym pasku nawigacyjnym** przenoszący użytkownika z dowolnego widoku na stronę główną aplikacji.
-- **Przełącznik Tryb nocny / Tryb dzienny**: pełny motyw jasny i ciemny przełączany z górnego paska i zapamiętywany w przeglądarce bez migotania przy ładowaniu.
-- **Dymki informacyjne `(i)` przy każdej opcji**: szczegółowe podpowiedzi otwierane kliknięciem przy każdym przełączniku w Skanerze (w tym przy opcji subdomen `crt.sh`), 11 ustawieniach crawlera i 25 modułach Rekonesansu.
-- **Prywatność i eksport na dysk**: historia skanowań oraz migawki do porównywarki zmian zapisywane są wyłącznie lokalnie w przeglądarce (`localStorage`) bez przechowywania wyników użytkowników na serwerze, a pełne dane można w każdej chwili wyeksportować na dysk jako **Excel (`.xlsx`)**, **CSV**, **JSON**, **SVG** lub **PDF**.
+### 3. Alerty i wygasanie (Watchlist), kopia zapasowa JSON, tagi/notatki i instrukcja PDF
+- **Panel „Alerty i wygasanie” (Watchlist)**: monitoruje lokalną historię zbadanych domen pod kątem wygasających certyfikatów SSL i domen RDAP (`≤7 / 30 / 60 dni`), wystawionych plików wrażliwych, wycieków sekretów, ryzyk Subdomain Takeover, DNSBL, rozbieżności DNS i zmian Diff — z licznikiem alertów w panelu bocznym, filtrem tagów i przyciskiem ponownego skanowania.
+- **Kopia zapasowa przestrzeni roboczej (JSON)**: w zakładce „Historia skanowań” jednym kliknięciem wyeksportujesz lub przywrócisz pełną kopię (`adresownik-backup-v1`) zawierającą historię skanów, raporty OSINT z migawkami Diff, tagi, notatki oraz ustawienia.
+- **Tagi i notatki audytora**: każdą domenę w rekonesansie można oznaczyć własnymi tagami (np. `Własna`, `Lab`, `Do poprawy`, `Monitoring`) i opisać notatką, która automatycznie trafia do eksportu **Markdown (`.md`)** i raportu **PDF**.
+- **Pełna instrukcja obsługi w PDF**: pobierana jednym kliknięciem z górnego paska, panelu bocznego oraz okna wersji — zawiera szczegółowy opis wszystkich funkcji Skanera, 11 ustawień crawlera, **29 modułów OSINT**, panelu Watchlist, kopii JSON, tagów/notatek, Markdown/vCard oraz automatycznie synchronizowaną historię zmian.
+- **Ergonomia i prywatność**: klikalne logo powrotu na stronę główną, przełącznik **Tryb nocny / Tryb dzienny**, dymki `(i)` przy każdej opcji oraz zapis historii wyłącznie lokalnie w przeglądarce (`localStorage`) z pełnym eksportem na dysk (**Excel `.xlsx`**, **vCard `.vcf`**, **CSV**, **Markdown `.md`**, **SVG**, **JSON**, **PDF**).
 
 ---
 
@@ -118,9 +122,9 @@ Jeśli zamiast uruchamiania lokalnego chcesz udostępnić Adresownika w Internec
 | --- | --- | --- |
 | **Środowisko Node.js lub Docker** | **Node.js 22 LTS** (zalecane) lub **Node.js 20+** (z `tsx`), albo uruchamianie kontenera **Docker** (`Dockerfile` w repozytorium) | Aplikacja posiada pełny backend Express (`server.ts`). Sam frontend z folderu `dist/` nie potrafi wykonywać zapytań DNS/TLS/RDAP ani pobierać obcych stron z powodu ograniczeń CORS przeglądarki. |
 | **Utrzymywanie procesu w tle** | Możliwość uruchomienia stałego procesu serwera HTTP (`node server.ts` / PM2 / systemd / Passenger / kontener PaaS) | Backend nasłuchuje na porcie ze zmiennej `PORT` (domyślnie `3000`) i obsługuje wszystkie żądania `/api/*` oraz generowanie plików PDF. |
-| **Ruch sieciowy wychodzący** | Otwarte połączenia wychodzące **HTTP/HTTPS (80, 443)**, zapytania **DNS (53)** oraz połączenia **TLS** do publicznych hostów | Skaner i 25 modułów OSINT odpytują badane strony WWW, serwery DNS/MX, certyfikaty SSL/TLS, RDAP/WHOIS oraz publiczne API (VAT MF, KRS, VIES, `crt.sh`, Wayback, GitHub, GLEIF). |
+| **Ruch sieciowy wychodzący** | Otwarte połączenia wychodzące **HTTP/HTTPS (80, 443)**, zapytania **DNS (53)** oraz połączenia **TLS** do publicznych hostów | Skaner i 29 modułów OSINT odpytują badane strony WWW, serwery DNS/MX/DoH, certyfikaty SSL/TLS, RDAP/WHOIS oraz publiczne API (VAT MF, KRS, VIES, `crt.sh`, Wayback, GitHub, GLEIF). |
 | **Reverse Proxy pod `/api/*`** | Przekierowanie żądań WWW i `/api/*` (lub `/adresownik/api/*`) z serwera brzegowego (Nginx / Apache / LiteSpeed / proxy PaaS) do procesu Node.js | Bez przekierowania zapytań `/api/*` serwer WWW zwróci stronę HTML (`index.html` lub błąd 404) zamiast odpowiedzi JSON z backendu. |
-| **Obsługa długich zapytań / strumieni** | Timeout proxy zalecany **300–360 s** oraz wyłączenie buforowania (`proxy_buffering off;`) dla paska postępu na żywo | Skanowanie wielu podstron i 25 modułów OSINT trwa od kilku sekund do kilku minut. Od v1.10.1 serwer wysyła sygnał *keepalive* co 8 s i posiada automatyczny fallback bez strumieniowania, ale bardzo krótkie limity (np. 15–30 s) mogą przerywać ciężkie skany. |
+| **Obsługa długich zapytań / strumieni** | Timeout proxy zalecany **300–360 s** oraz wyłączenie buforowania (`proxy_buffering off;`) dla paska postępu na żywo | Skanowanie wielu podstron i 29 modułów OSINT trwa od kilku sekund do kilku minut. Od v1.10.1 serwer wysyła sygnał *keepalive* co 8 s i posiada automatyczny fallback bez strumieniowania, ale bardzo krótkie limity (np. 15–30 s) mogą przerywać ciężkie skany. |
 | **Pamięć RAM i dysk** | Min. **512 MB RAM** (zalecane **1 GB RAM**) i ok. 300–400 MB miejsca na zależności `node_modules` | Analiza do 1000 podstron, parsowanie dokumentów PDF/Office/EXIF oraz składanie wielostronicowych raportów PDF w pamięci. |
 | **Czcionki TrueType (Linux/Docker)** | Pakiety `fonts-liberation` lub `fonts-dejavu-core` (zainstalowane automatycznie w gotowym `Dockerfile`) | Zapewniają poprawne renderowanie wszystkich polskich znaków (`ąęćłńóśźż`) w generowanych raportach PDF i instrukcji PDF. |
 
@@ -139,7 +143,7 @@ Po uruchomieniu serwera otwórz w przeglądarce adres diagnostyczny:
 
 Poprawnie uruchomiony backend zwróci odpowiedź JSON w formacie:
 ```json
-{"ok":true,"service":"adresownik-api","version":"1.10.2","basePath":"/adresownik"}
+{"ok":true,"service":"adresownik-api","version":"1.11.0","basePath":"/adresownik"}
 ```
 
 ---
@@ -209,41 +213,47 @@ Frontend budowany jest ze ścieżkami względnymi (`base: './'`), a ścieżka AP
 ├── src/
 │   ├── App.tsx                        # Główny widok skanera e-maili, pasek górny z klikalnym logo i motywem
 │   ├── types.ts                       # Wspólne typy TypeScript dla klienta i serwera
-│   ├── version.ts                     # Wersjonowanie aplikacji (SemVer), historia zmian i link GitHub
+│   ├── version.ts                     # Wersjonowanie aplikacji (SemVer) i historia zmian
 │   ├── components/
 │   │   ├── AppLogo.tsx                # Wektorowe logo aplikacji
-│   │   ├── ContactsTable.tsx          # Tabela kontaktów (weryfikacja MX, sortowanie, edycja, Excel .xlsx/CSV/JSON)
+│   │   ├── ContactsTable.tsx          # Tabela kontaktów (weryfikacja MX, sortowanie, edycja, Excel/vCard/CSV/JSON)
 │   │   ├── CrawlerSettingsPanel.tsx   # Panel 11 ustawień crawlera z dymkami (i)
-│   │   ├── HistoryView.tsx            # Lokalna historia skanowań w przeglądarce
+│   │   ├── HistoryView.tsx            # Lokalna historia skanowań oraz Eksport/Import kopii JSON
+│   │   ├── WatchlistView.tsx          # Panel „Alerty i wygasanie” (monitoring SSL/RDAP/bezpieczeństwa)
+│   │   ├── RecordTagsNotesBar.tsx     # Własne tagi i notatki audytora dla domen
 │   │   ├── InfoPopover.tsx            # Dymki szczegółowej pomocy (i) przy wszystkich opcjach
 │   │   ├── OsintGraph.tsx             # Interaktywna wizualna mapa powiązań (Graf OSINT + eksport SVG)
-│   │   ├── ReconView.tsx              # Główny raport rekonesansu domeny i wspólny eksport PDF
-│   │   ├── ReconConfigPanel.tsx       # Przełączniki TAK/NIE dla 25 modułów OSINT z dymkami (i)
+│   │   ├── ReconView.tsx              # Główny raport rekonesansu domeny, Markdown (.md) i wspólny PDF
+│   │   ├── ReconConfigPanel.tsx       # Przełączniki TAK/NIE dla 29 modułów OSINT z dymkami (i)
+│   │   ├── ReconSecurityAuditSections.tsx # Sekcje Scorecard A+–F, wystawionych plików/sekretów, DNS DoH/SRV/TLSA/IPv6 i linków/SEO
 │   │   ├── ReconExtendedSections.tsx  # Sekcje rejestrów, Wayback, ekosystemu, RDAP, IP/ASN, CT
 │   │   ├── ReconDeepOsintSections.tsx # Sekcje e-mail intel, SaaS/SPF, metadanych PDF, DNSBL, GLEIF
 │   │   ├── ReconAdvancedSections.tsx  # Sekcje aktywnych subdomen (Takeover), IOD/RODO oraz GitHub
 │   │   ├── ReconIntelligenceSections.tsx # Sekcje IBAN/BDO/e-commerce, komunikatorów/zespołu, poczty/TLS, chmury/CMS, Office/EXIF, Reverse OSINT
 │   │   ├── ReconDiffView.tsx          # Porównywarka zmian (Diff) między skanami domeny
-│   │   ├── Sidebar.tsx                # Panel boczny, historia skanowań, instrukcja PDF i okno wersji
+│   │   ├── Sidebar.tsx                # Panel boczny, licznik alertów Watchlist, historia, instrukcja PDF i okno wersji
 │   │   ├── SiteFileModal.tsx          # Podgląd plików robots.txt i security.txt
 │   │   └── ...
 │   ├── utils/
 │   │   ├── optionHelp.ts              # Wspólny słownik opisów opcji (dymki UI + instrukcja PDF)
 │   │   ├── reconDescriptions.ts       # Słownik opisów znaczenia danych (wspólny dla UI i PDF)
+│   │   ├── backup.ts                  # Eksport i import pełnej kopii przestrzeni roboczej (adresownik-backup-v1)
+│   │   ├── markdownExport.ts          # Generator raportu OSINT w formacie Markdown (.md)
 │   │   ├── excelExport.ts             # Generator 4-arkuszowego pliku Microsoft Excel (.xlsx)
-│   │   ├── export.ts                  # Formatowanie ścieżek/subdomen, CSV (BOM), JSON
-│   │   └── storage.ts                 # Lokalny zapis historii, archiwum migawek Diff i wznawianie skanowania
+│   │   ├── export.ts                  # Formatowanie ścieżek/subdomen, CSV (BOM), vCard (.vcf), JSON
+│   │   └── storage.ts                 # Lokalny zapis historii, tagów/notatek, archiwum migawek Diff i wznawianie
 │   └── server/
 │       ├── emailVerify.ts             # Bezwysyłkowa weryfikacja jakości e-maili (DNS MX, disposable, score)
 │       ├── extractor.ts               # Ekstraktor e-maili, adresatów i skaner subdomen crt.sh (1–100)
 │       ├── manualPdf.ts               # Generator pełnej instrukcji obsługi PDF z historią zmian
-│       ├── recon.ts                   # Orkiestrator pasywnego rekonesansu domeny (25 modułów)
+│       ├── recon.ts                   # Orkiestrator pasywnego rekonesansu domeny (29 modułów)
+│       ├── reconSecurityAudit.ts      # Scorecard A+–F z poprawkami, higiena plików/sekretów, rozszerzony DNS i linki/SEO
 │       ├── reconExtra.ts              # RDAP, IP/ASN, CT (crt.sh), VAT MF, KRS, VIES, Wayback
 │       ├── reconDeepOsint.ts          # Gravatar, OpenPGP, DKIM, MTA-STS, SaaS/SPF, PDF meta, DNSBL, GLEIF
 │       ├── reconAdvancedOsint.ts      # Aktywne subdomeny (HTTP/Takeover), IOD/RODO oraz GitHub API
 │       ├── reconBusinessIntel.ts      # Rachunki IBAN (MOD-97 + VAT), BDO, e-commerce, BIP/przetargi, komunikatory i zespół
 │       ├── reconTechnicalIntel.ts     # Audyt poczty (A+–F) i TLS 1.0–1.3/HSTS, chmura/CMS/JS, Office ZIP/JPEG EXIF-GPS, Reverse OSINT
-│       ├── reconPdf.ts                # Generator pełnego i wspólnego (OSINT + e-maile) raportu PDF
+│       ├── reconPdf.ts                # Generator pełnego i wspólnego (OSINT + e-maile + tagi/notatki) raportu PDF
 │       ├── reconThumbnail.ts          # Pobieranie miniaturki strony głównej
 │       ├── safeFetch.ts               # Bezpieczne pobieranie HTTP z walidacją publicznych IP i timeoutami
 │       └── robots.ts                  # Parser i cache reguł robots.txt (RFC 9309)
